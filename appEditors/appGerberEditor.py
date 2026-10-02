@@ -4186,6 +4186,7 @@ class AppGerberEditor(QtCore.QObject):
         self.ui.apsize_entry.set_value(self.app.options["gerber_editor_newsize"])
         self.ui.aptype_cb.set_value(self.app.options["gerber_editor_newtype"])
         self.ui.apdim_entry.set_value(self.app.options["gerber_editor_newdim"])
+        self.on_aptype_changed(self.ui.aptype_cb.currentIndex())
 
         # PAD Array
         self.last_parray_type = 'linear'
@@ -4250,7 +4251,7 @@ class AppGerberEditor(QtCore.QObject):
             ap_type_item = QtWidgets.QTableWidgetItem(str(self.storage_dict[ap_code]['type']))
             ap_type_item.setFlags(QtCore.Qt.ItemFlag.ItemIsSelectable | QtCore.Qt.ItemFlag.ItemIsEnabled)
 
-            if str(self.storage_dict[ap_code]['type']) == 'R' or str(self.storage_dict[ap_code]['type']) == '0':
+            if str(self.storage_dict[ap_code]['type']) in ('R', 'O', '0'):
                 ap_dim_item = QtWidgets.QTableWidgetItem(
                     '%.*f, %.*f' % (self.decimals, self.storage_dict[ap_code]['width'],
                                     self.decimals, self.storage_dict[ap_code]['height']

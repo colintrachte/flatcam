@@ -7,9 +7,11 @@
 
 import sys
 
-from PyQt6.QtCore import QRect, QSize, Qt
-from PyQt6 import QtWidgets
-from PyQt6.QtWidgets import QLayout
+from appGUI.qt import QtCore, QtWidgets, Qt
+
+QRect = QtCore.QRect
+QSize = QtCore.QSize
+QLayout = QtWidgets.QLayout
 import math
 
 

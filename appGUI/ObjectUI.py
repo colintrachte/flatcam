@@ -360,7 +360,7 @@ class GerberObjectUI(ObjectUI):
         # #############################################################################################################
         # PLUGINS Frame
         # #############################################################################################################
-        self.tool_lbl = FCLabel(_("Plugins"), color='indigo', bold=True)
+        self.tool_lbl = FCLabel(_("Gerber Actions"), color='indigo', bold=True)
         self.custom_box.addWidget(self.tool_lbl)
 
         plugins_frame = FCFrame()
@@ -372,7 +372,7 @@ class GerberObjectUI(ObjectUI):
 
         # Isolation Tool - will create isolation paths around the copper features
         self.iso_button = FCButton(_('Isolation Routing'), bold=True)
-        # self.iso_button.setIcon(QtGui.QIcon(self.app.resource_location + '/iso_16.png'))
+        self.iso_button.setIcon(QtGui.QIcon(self.app.resource_location + '/iso_16.png'))
         self.iso_button.setToolTip(
             _("Create a Geometry object with\n"
               "toolpaths to cut around polygons.")
@@ -392,7 +392,7 @@ class GerberObjectUI(ObjectUI):
         #                     font-weight: bold;
         #                 }
         #                 """)
-        plugins_grid.addWidget(self.generate_cutout_button, 2, 0)
+        plugins_grid.addWidget(self.generate_cutout_button, 2, 1)
 
         # ## Film Plugin
         self.generate_film_button = FCButton(_("Film"))
@@ -406,7 +406,7 @@ class GerberObjectUI(ObjectUI):
         #                     font-weight: bold;
         #                 }
         #                 """)
-        plugins_grid.addWidget(self.generate_film_button, 4, 0)
+        plugins_grid.addWidget(self.generate_film_button, 4, 1)
 
         # ## Clear non-copper regions
         self.generate_ncc_button = FCButton(_('NCC'))
@@ -421,7 +421,14 @@ class GerberObjectUI(ObjectUI):
         #                     font-weight: bold;
         #                 }
         #                 """)
-        plugins_grid.addWidget(self.generate_ncc_button, 6, 0)
+        plugins_grid.addWidget(self.generate_ncc_button, 0, 1)
+
+        self.generate_paint_button = FCButton(_('Paint'))
+        self.generate_paint_button.setIcon(QtGui.QIcon(self.app.resource_location + '/paint32.png'))
+        self.generate_paint_button.setToolTip(
+            _("Create clearing toolpaths for selected copper or board areas.")
+        )
+        plugins_grid.addWidget(self.generate_paint_button, 2, 0)
 
         # Follow Plugin
         self.generate_follow_button = FCButton(_('Follow'))
@@ -432,7 +439,19 @@ class GerberObjectUI(ObjectUI):
               "the middle of the trace."))
         # self.generate_cutout_button.setStyleSheet("""
 
-        plugins_grid.addWidget(self.generate_follow_button, 8, 0)
+        plugins_grid.addWidget(self.generate_follow_button, 4, 0)
+
+        self.generate_punch_button = FCButton(_('Punch Gerber'))
+        self.generate_punch_button.setIcon(QtGui.QIcon(self.app.resource_location + '/punch32.png'))
+        self.generate_punch_button.setToolTip(
+            _("Create drill holes in Gerber pads using an Excellon object or pad centers.")
+        )
+        plugins_grid.addWidget(self.generate_punch_button, 6, 0)
+
+        self.generate_invert_button = FCButton(_('Invert Gerber'))
+        self.generate_invert_button.setIcon(QtGui.QIcon(self.app.resource_location + '/invert32.png'))
+        self.generate_invert_button.setToolTip(_("Create a Gerber object with copper and empty areas reversed."))
+        plugins_grid.addWidget(self.generate_invert_button, 6, 1)
 
         # separator_line = QtWidgets.QFrame()
         # separator_line.setFrameShape(QtWidgets.QFrame.Shape.HLine)
@@ -1322,10 +1341,34 @@ class CNCObjectUI(ObjectUI):
         # CNC Code snippets
         self.snippets_cb = FCCheckBox(_("Use CNC Code Snippets"))
         self.snippets_cb.setToolTip(
-            _("When selected, it will include CNC Code snippets (append and prepend)\n"
-              "defined in the Preferences.")
+            _("When selected, include the start and end G-Code shown below.\n"
+              "New CNC jobs are initialized from the Preferences.")
         )
         grid_par.addWidget(self.snippets_cb, 12, 0, 1, 3)
+
+        self.prepend_label = FCLabel('%s:' % _("Start G-Code"), bold=True)
+        self.prepend_label.setToolTip(_("Commands inserted before the generated toolpath."))
+        grid_par.addWidget(self.prepend_label, 14, 0, 1, 3)
+
+        self.prepend_text = FCTextArea()
+        self.prepend_text.setPlaceholderText(_("Optional startup commands, one per line."))
+        self.prepend_text.setMaximumHeight(90)
+        grid_par.addWidget(self.prepend_text, 16, 0, 1, 3)
+
+        self.append_label = FCLabel('%s:' % _("End G-Code"), bold=True)
+        self.append_label.setToolTip(_("Commands inserted after the generated toolpath."))
+        grid_par.addWidget(self.append_label, 18, 0, 1, 3)
+
+        self.append_text = FCTextArea()
+        self.append_text.setPlaceholderText(_("Optional shutdown and parking commands, one per line."))
+        self.append_text.setMaximumHeight(90)
+        grid_par.addWidget(self.append_text, 20, 0, 1, 3)
+
+        self.apply_bookends_button = FCButton(_("Apply G-Code Bookends"))
+        self.apply_bookends_button.setToolTip(
+            _("Update this CNC job and its export preview with the start and end commands above.")
+        )
+        grid_par.addWidget(self.apply_bookends_button, 22, 0, 1, 3)
 
         # Annotation
         self.annotation_cb = FCCheckBox(_("Display Annotation"))
@@ -1334,7 +1377,7 @@ class CNCObjectUI(ObjectUI):
               "When checked it will display numbers in order for each end\n"
               "of a travel line.")
         )
-        grid_par.addWidget(self.annotation_cb, 14, 0, 1, 3)
+        grid_par.addWidget(self.annotation_cb, 24, 0, 1, 3)
 
         # #############################################################################################################
         # CNC Tool Table Frame

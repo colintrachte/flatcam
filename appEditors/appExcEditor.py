@@ -3608,6 +3608,9 @@ class AppExcEditor(QtCore.QObject):
         self.build_ui()
 
     def on_tool_edit(self, item_changed):
+        if item_changed.column() != 1:
+            return
+
         # if connected, disconnect the signal from the slot on item_changed as it creates issues
         try:
             self.ui.tools_table_exc.itemChanged.disconnect()
@@ -3621,17 +3624,22 @@ class AppExcEditor(QtCore.QObject):
         # self.ui.tools_table_exc.selectionModel().currentChanged.disconnect()
 
         self.is_modified = True
-        # new_dia = None
 
         try:
-            new_dia = float(self.ui.tools_table_exc.currentItem().text())
-        except ValueError as e:
+            new_dia = float(item_changed.text())
+        except (ValueError, TypeError, AttributeError) as e:
             self.app.log.debug("AppExcEditor.on_tool_edit() --> %s" % str(e))
+            self.ui.tools_table_exc.itemChanged.connect(self.on_tool_edit)
+            self.ui.tools_table_exc.cellPressed.connect(self.on_row_selected)
             return
 
-        row_of_item_changed = self.ui.tools_table_exc.currentRow()
+        row_of_item_changed = item_changed.row()
         # rows start with 0, tools start with 1 so we adjust the value by 1
         key_in_tool2tooldia = row_of_item_changed + 1
+        if key_in_tool2tooldia not in self.tool2tooldia:
+            self.ui.tools_table_exc.itemChanged.connect(self.on_tool_edit)
+            self.ui.tools_table_exc.cellPressed.connect(self.on_row_selected)
+            return
         old_dia = self.tool2tooldia[key_in_tool2tooldia]
 
         # SOURCE storage

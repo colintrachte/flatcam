@@ -1244,6 +1244,8 @@ class MainGUI(QtWidgets.QMainWindow):
         # self.etch_btn = self.toolbarplugins.addAction(
         #     QtGui.QIcon(self.app.resource_location + '/etch_32.png'), _("Etch Compensation"))
 
+        self.organize_plugin_toolbar()
+
         # ########################################################################
         # ########################## Excellon Editor Toolbar# ####################
         # ########################################################################
@@ -2082,7 +2084,7 @@ class MainGUI(QtWidgets.QMainWindow):
         if qsettings.contains("saved_gui_state"):
             self.restoreState(qsettings.value('saved_gui_state'), 0)
         tb_lock_state = qsettings.value('toolbar_lock', "true")
-        show_text_state = qsettings.value('menu_show_text', "true")
+        show_text_state = self.app.options.get('global_toolbar_text', True)
         win_geo = qsettings.value('window_geometry', (100, 100, 800, 400))
         splitter_left = int(qsettings.value('splitter_left', 1))
 
@@ -2104,7 +2106,7 @@ class MainGUI(QtWidgets.QMainWindow):
             self.app.log.debug("MainGUI.__init__() --> UI layout restored from options. QSettings set to 'standard'")
 
         self.lock_action.setChecked(True if tb_lock_state == 'true' else False)
-        self.show_text_action.setChecked(True if show_text_state == 'true' else False)
+        self.show_text_action.setChecked(bool(show_text_state))
 
         self.setGeometry(win_geo[0], win_geo[1], win_geo[2], win_geo[3])
         self.app.log.debug("MainGUI.__init__() --> UI state restored from QSettings.")
@@ -2112,7 +2114,7 @@ class MainGUI(QtWidgets.QMainWindow):
         self.splitter.setSizes([splitter_left, 0])
 
         self.lock_toolbar(lock=True if tb_lock_state == 'true' else False)
-        self.show_text_under_action(show_text=True if show_text_state == 'true' else False)
+        self.show_text_under_action(show_text=bool(show_text_state))
 
         self.corner_snap_btn.setVisible(False)
         self.snap_magnet.setVisible(False)
@@ -2565,6 +2567,8 @@ class MainGUI(QtWidgets.QMainWindow):
         # self.etch_btn = self.toolbarplugins.addAction(
         #     QtGui.QIcon(self.app.resource_location + '/etch_32.png'), _("Etch Compensation"))
 
+        self.organize_plugin_toolbar()
+
         # ########################################################################
         # ################### Excellon Editor Toolbar ############################
         # ########################################################################
@@ -2747,6 +2751,28 @@ class MainGUI(QtWidgets.QMainWindow):
         menu.addAction(self.show_text_action)
         return menu
 
+    def organize_plugin_toolbar(self):
+        """Keep the toolbar focused on the common manufacturing workflow."""
+        secondary_actions = [
+            self.level_btn,
+            self.follow_btn,
+            self.dblsided_btn,
+            self.align_btn,
+            self.copperfill_btn,
+            self.markers_tool_btn,
+            self.punch_btn,
+            self.calculators_btn,
+        ]
+        for action in secondary_actions:
+            self.toolbarplugins.removeAction(action)
+
+        for action in list(self.toolbarplugins.actions()):
+            if action.isSeparator():
+                self.toolbarplugins.removeAction(action)
+
+        self.toolbarplugins.insertSeparator(self.isolation_btn)
+        self.toolbarplugins.insertSeparator(self.cutout_btn)
+
     def lock_toolbar(self, lock=False):
         """
         Used to (un)lock the toolbars of the app.
@@ -2783,6 +2809,9 @@ class MainGUI(QtWidgets.QMainWindow):
         qsettings.setValue('menu_show_text', show_text)
         # This will write the setting to the platform specific storage.
         del qsettings
+
+        self.app.options['global_toolbar_text'] = show_text
+        self.app.defaults['global_toolbar_text'] = show_text
 
     # def on_full_screen_toggled(self, disable=False):
     #     """

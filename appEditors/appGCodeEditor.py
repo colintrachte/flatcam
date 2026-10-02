@@ -106,8 +106,8 @@ class AppGCodeEditor(QtCore.QObject):
         # #############################################################################################################
         # #############################################################################################################
 
-        self.ui.append_text.set_value(self.app.options["cncjob_append"])
-        self.ui.prepend_text.set_value(self.app.options["cncjob_prepend"])
+        self.ui.append_text.set_value(self.gcode_obj.append_snippet)
+        self.ui.prepend_text.set_value(self.gcode_obj.prepend_snippet)
 
         # Remove anything else in the GUI Properties Tab
         self.app.ui.properties_scroll_area.takeWidget()

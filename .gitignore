@@ -34,8 +34,6 @@ pip-wheel-metadata/
 FlatCAM.spec
 
 # Build scripts that are machine-local
-/setup_cx.py
-/flatcam.iss
 /flatcam.nsi
 
 # Compiled installer binaries — never commit
