@@ -88,6 +88,8 @@ class AppDefaults:
         "global_systray_icon": True,
         "global_shell_at_startup": False,  # Show the shell at startup.
         "global_project_at_startup": False,
+        # 0: use the settings saved in the project, 1: keep global settings, 2: ask when opening
+        "global_project_options": 0,
         "global_version_check": True,
         "global_send_stats": True,
         "global_worker_number": int((os.cpu_count()) / 2) if os.cpu_count() > 4 else 1,
@@ -157,6 +159,7 @@ class AppDefaults:
         "global_allow_edit_in_project_tab": False,
         "global_open_style": True,
         "global_toggle_tooltips": True,
+        "global_toolbar_text": True,
         "global_bookmarks": dict(),
         "global_bookmarks_limit": 10,
         "global_activity_icon": 'Ball green',

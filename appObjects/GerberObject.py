@@ -169,7 +169,10 @@ class GerberObject(FlatCAMObj, Gerber):
         self.ui.generate_cutout_button.clicked.connect(lambda: self.app.cutout_tool.run(toggle=True))
         self.ui.generate_film_button.clicked.connect(lambda: self.app.film_tool.run(toggle=True))
         self.ui.generate_ncc_button.clicked.connect(lambda: self.app.ncclear_tool.run(toggle=True))
+        self.ui.generate_paint_button.clicked.connect(lambda: self.app.paint_tool.run(toggle=True))
         self.ui.generate_follow_button.clicked.connect(lambda: self.app.follow_tool.run(toggle=True))
+        self.ui.generate_punch_button.clicked.connect(lambda: self.app.punch_tool.run(toggle=True))
+        self.ui.generate_invert_button.clicked.connect(lambda: self.app.invert_tool.run(toggle=True))
 
         # Utilities
         self.ui.generate_bb_button.clicked.connect(self.on_generatebb_button_click)

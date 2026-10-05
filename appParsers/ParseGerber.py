@@ -1687,22 +1687,9 @@ class Gerber(Geometry):
             except TypeError:
                 buff_length = 1
 
-            if isinstance(self.solid_geometry, MultiPolygon):
-                sol_geo_length = len(self.solid_geometry.geoms)
-            elif isinstance(self.solid_geometry, list):
-                sol_geo_length = len(self.solid_geometry)
-            else:
-                sol_geo_length = 1
-
-            try:
-                # Only fail if both poly_buffer AND solid_geometry (region fills) are empty.
-                # Checking buff_length alone rejects valid Gerbers that use only G36/G37 region fills.
-                if buff_length == 0 and self.solid_geometry.area == 0:
-                    self.app.log.error("Object is not Gerber file or empty. Aborting Object creation.")
-                    return 'fail'
-            except TypeError as e:
-                self.app.log.error("Object is not Gerber file or empty. Aborting Object creation. %s" % str(e))
-                return 'fail'
+            # A valid fabrication layer may intentionally contain no apertures or
+            # geometry (for example, KiCad's empty F.Adhesive layer). Keep it as
+            # an empty Gerber object so the project can still represent the layer.
 
             self.app.log.warning("Joining %d polygons." % buff_length)
             self.app.inform.emit('%s: %d.' % (_("Gerber processing. Joining polygons"), buff_length))
@@ -1952,6 +1939,8 @@ class Gerber(Geometry):
                 return obj.bounds
 
         bounds_coords = bounds_rec(self.solid_geometry)
+        if not bounds_coords or any(not np.isfinite(value) for value in bounds_coords):
+            return 0, 0, 0, 0
         return bounds_coords
 
     def convert_units(self, obj_units):

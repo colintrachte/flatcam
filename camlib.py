@@ -33,7 +33,7 @@ import ezdxf
 import math
 
 # See: http://toblerity.org/shapely/manual.html
-from shapely import Polygon, Point, LinearRing, MultiPoint, MultiLineString, MultiPolygon, LineString
+from shapely import Polygon, Point, LinearRing, MultiPoint, MultiLineString, MultiPolygon, LineString, GeometryCollection
 
 from shapely import box as shply_box
 from shapely.ops import unary_union, substring, linemerge
@@ -2358,11 +2358,14 @@ class Geometry(object):
                 for tool in self.tools:
                     flat_geo += self.flatten(self.tools[tool]['solid_geometry'],
                                              pathonly=self.app.options["geometry_paths_only"])
-                geom_svg = unary_union(flat_geo)
             else:
-                geom_svg = unary_union(self.flatten(pathonly=self.app.options["geometry_paths_only"]))
+                flat_geo = self.flatten(pathonly=self.app.options["geometry_paths_only"])
         else:
-            geom_svg = unary_union(self.flatten(pathonly=self.app.options["geometry_paths_only"]))
+            flat_geo = self.flatten(pathonly=self.app.options["geometry_paths_only"])
+
+        if not flat_geo:
+            return ""
+        geom_svg = GeometryCollection(flat_geo)
 
         xmin, ymin, xmax, ymax = geom_svg.bounds
 

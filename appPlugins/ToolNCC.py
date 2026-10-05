@@ -13,6 +13,8 @@ from appGUI.GUIElements import VerticalScrollArea, FCLabel, FCButton, FCFrame, G
 
 import logging
 from copy import deepcopy
+
+from appCommon.tool_data import merge_tool_with_defaults
 import numpy as np
 import simplejson as json
 import sys
@@ -3934,7 +3936,7 @@ class NonCopperClear(AppTool, Gerber):
         Here add the tool from DB  in the selected geometry object
         :return:
         """
-        tool_from_db = deepcopy(tool)
+        tool_from_db = merge_tool_with_defaults(self.default_data, tool)
 
         if tool['data']['tool_target'] not in [0, 5]:   # [General, NCC]
             for idx in range(self.app.ui.plot_tab_area.count()):

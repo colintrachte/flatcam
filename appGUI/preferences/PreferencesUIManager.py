@@ -66,6 +66,7 @@ class PreferencesUIManager(QtCore.QObject):
             "global_systray_icon": self.ui.general_pref_form.general_app_group.systray_cb,
             "global_shell_at_startup": self.ui.general_pref_form.general_app_group.shell_startup_cb,
             "global_project_at_startup": self.ui.general_pref_form.general_app_group.project_startup_cb,
+            "global_project_options": self.ui.general_pref_form.general_app_set_group.project_options_combo,
             "global_version_check": self.ui.general_pref_form.general_app_group.version_check_cb,
             "global_send_stats": self.ui.general_pref_form.general_app_group.send_stats_cb,
 
@@ -128,6 +129,7 @@ class PreferencesUIManager(QtCore.QObject):
             "global_allow_edit_in_project_tab": self.ui.general_pref_form.general_app_set_group.allow_edit_cb,
             "global_open_style": self.ui.general_pref_form.general_app_set_group.open_style_cb,
             "global_toggle_tooltips": self.ui.general_pref_form.general_app_set_group.toggle_tooltips_cb,
+            "global_toolbar_text": self.ui.general_pref_form.general_app_set_group.toolbar_text_cb,
 
             "global_bookmarks_limit": self.ui.general_pref_form.general_app_set_group.bm_limit_spinner,
             "global_activity_icon": self.ui.general_pref_form.general_app_set_group.activity_combo,
@@ -1199,6 +1201,8 @@ class PreferencesUIManager(QtCore.QObject):
         self.defaults_read_form()
         # Apply the `defaults` dict to project options
         self.ui.app.options.update(self.defaults)
+        self.ui.show_text_action.setChecked(self.defaults["global_toolbar_text"])
+        self.ui.show_text_under_action(self.defaults["global_toolbar_text"])
         # #############################################################################################################
 
         if save_to_file or should_restart is True:

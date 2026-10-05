@@ -1001,7 +1001,7 @@ class ExcellonObject(FlatCAMObj, Excellon):
             return False, "Error: No tools."
 
         for tool in tools:
-            if tooldia > self.tools[tool]["tooldia"]:
+            if tooldia >= self.tools[tool]["tooldia"]:
                 mseg = '[ERROR_NOTCL] %s %s: %s' % (_("Milling tool for DRILLS is larger than hole size. Cancelled."),
                                                     _("Tool"),
                                                     str(tool))

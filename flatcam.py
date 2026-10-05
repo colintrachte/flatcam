@@ -173,9 +173,10 @@ if __name__ == '__main__':
             # show the message
             try:
                 msgbox = QtWidgets.QMessageBox()
-                displayed_msg = "The application encountered a critical error and it will close.\n"\
+                displayed_msg = "FlatCAM encountered an unexpected error.\n"\
+                                "Your project remains open; save it under a new name before continuing.\n"\
                                 "A diagnostic report was saved to the FlatCAM log folder."
-                title = "Critical Error"
+                title = "Unexpected Error"
                 msgbox.setWindowTitle(title)  # taskbar still shows it
                 ic = QtGui.QIcon()
                 ic.addPixmap(QtGui.QPixmap("assets/resources/warning.png"), QtGui.QIcon.Mode.Normal)
@@ -184,11 +185,11 @@ if __name__ == '__main__':
                 msgbox.setDetailedText(msg)
                 msgbox.setIcon(QtWidgets.QMessageBox.Icon.Critical)
 
-                bt_yes = msgbox.addButton("Quit", QtWidgets.QMessageBox.ButtonRole.YesRole)
-                msgbox.setDefaultButton(bt_yes)
+                bt_continue = msgbox.addButton("Continue", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
+                msgbox.setDefaultButton(bt_continue)
                 msgbox.exec()
             except Exception:
-                QtWidgets.QApplication.quit()
+                print(msg, file=sys.stderr)
         else:
             QtWidgets.QApplication.quit()
         # or QtWidgets.QApplication.exit(0)

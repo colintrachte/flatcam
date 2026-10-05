@@ -1839,7 +1839,38 @@ class App(QtCore.QObject):
             self.etch_tool
         ]
 
+        self.organize_plugin_menu()
+
         self.log.debug("Tools are installed.")
+
+    def organize_plugin_menu(self):
+        """Group plugins by workflow so the menu remains stable and scannable."""
+        plugin_menu = self.ui.menu_plugins
+        shell_action = self.ui.menu_plugins_shell
+        for action in plugin_menu.actions():
+            plugin_menu.removeAction(action)
+
+        manufacturing_menu = plugin_menu.addMenu(_("Manufacturing"))
+        for plugin in [self.drilling_tool, self.milling_tool, self.isolation_tool, self.ncclear_tool,
+                       self.paint_tool, self.follow_tool, self.cutout_tool]:
+            manufacturing_menu.addAction(plugin.menuAction)
+
+        board_menu = plugin_menu.addMenu(_("Board Preparation"))
+        for plugin in [self.panelize_tool, self.film_tool, self.paste_tool, self.dblsidedtool,
+                       self.align_objects_tool]:
+            board_menu.addAction(plugin.menuAction)
+
+        gerber_menu = plugin_menu.addMenu(_("Gerber Utilities"))
+        for plugin in [self.extract_tool, self.copper_thieving_tool, self.fiducial_tool, self.qrcode_tool,
+                       self.punch_tool, self.invert_tool, self.markers_tool, self.etch_tool]:
+            gerber_menu.addAction(plugin.menuAction)
+
+        utilities_menu = plugin_menu.addMenu(_("Analysis and Utilities"))
+        for plugin in [self.calculator_tool, self.rules_tool, self.optimal_tool, self.sub_tool]:
+            utilities_menu.addAction(plugin.menuAction)
+
+        plugin_menu.addSeparator()
+        plugin_menu.addAction(shell_action)
 
     def remove_tools(self):
         """
@@ -2322,6 +2353,9 @@ class App(QtCore.QObject):
 
         # add all the actions to the toolbars
         self.ui.populate_toolbars()
+        show_toolbar_text = self.options.get('global_toolbar_text', True)
+        self.ui.show_text_action.setChecked(show_toolbar_text)
+        self.ui.show_text_under_action(show_toolbar_text)
 
         try:
             # reconnect all the signals to the toolbar actions
@@ -6864,7 +6898,9 @@ class App(QtCore.QObject):
         # then append the text from GCode to the text editor
         if obj.kind == 'cncjob':
             try:
-                file = obj.export_gcode(to_file=True)
+                preamble = obj.prepend_snippet if obj.snippets_enabled else ''
+                postamble = obj.append_snippet if obj.snippets_enabled else ''
+                file = obj.export_gcode(preamble=preamble, postamble=postamble, to_file=True)
                 if file == 'fail':
                     return 'fail'
             except AttributeError:

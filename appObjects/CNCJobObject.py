@@ -15,6 +15,7 @@ from PyQt6 import QtCore, QtWidgets
 from appObjects.AppObjectTemplate import FlatCAMObj, ObjectDeleted
 from appGUI.GUIElements import FCFileSaveDialog, FCCheckBox
 from appGUI.ObjectUI import CNCObjectUI
+from appCommon.gcode_utils import resolve_gcode_bookends
 from camlib import CNCjob
 from flatcam_core.gcode import write_gcode
 
@@ -187,6 +188,7 @@ class CNCJobObject(FlatCAMObj, CNCjob):
 
         self.prepend_snippet = ''
         self.append_snippet = ''
+        self.snippets_enabled = False
         self.gc_header = ''
         self.gc_start = ''
         self.gc_end = ''
@@ -199,7 +201,8 @@ class CNCJobObject(FlatCAMObj, CNCjob):
         # Always append to it because it carries contents
         # from predecessors.
         self.ser_attrs += [
-            'obj_options', 'kind', 'tools', 'multitool', 'append_snippet', 'prepend_snippet', 'gc_header', 'gc_start',
+            'obj_options', 'kind', 'tools', 'multitool', 'append_snippet', 'prepend_snippet', 'snippets_enabled',
+            'gc_header', 'gc_start',
             'multigeo', 'used_tools'
         ]
 
@@ -549,6 +552,7 @@ class CNCJobObject(FlatCAMObj, CNCjob):
 
         # Include CNC Job Snippets changed
         self.ui.snippets_cb.toggled.connect(self.on_update_source_file)
+        self.ui.apply_bookends_button.clicked.connect(self.on_apply_bookends)
 
         self.ui.autolevel_button.clicked.connect(lambda: self.app.levelling_tool.run(toggle=True))
 
@@ -559,13 +563,23 @@ class CNCJobObject(FlatCAMObj, CNCjob):
         if self.is_loaded_from_project is False:
             self.prepend_snippet = self.app.options['cncjob_prepend']
             self.append_snippet = self.app.options['cncjob_append']
+            self.snippets_enabled = bool(self.prepend_snippet or self.append_snippet)
             self.gc_header = self.gcode_header()
         else:
             # this is dealt when loading the project, the header, prepend and append are already loaded
             # by being 'serr_attrs' attributes
-            pass
+            # Infer the state for projects saved before snippets_enabled was serialized.
+            if not self.snippets_enabled and self.source_file:
+                snippets = [snippet for snippet in (self.prepend_snippet, self.append_snippet) if snippet]
+                self.snippets_enabled = bool(snippets and all(snippet in self.source_file for snippet in snippets))
 
-        gc = self.export_gcode(preamble=self.prepend_snippet, postamble=self.append_snippet, to_file=True,
+        self.ui.prepend_text.set_value(self.prepend_snippet)
+        self.ui.append_text.set_value(self.append_snippet)
+
+        preamble = self.prepend_snippet if self.snippets_enabled else ''
+        postamble = self.append_snippet if self.snippets_enabled else ''
+
+        gc = self.export_gcode(preamble=preamble, postamble=postamble, to_file=True,
                                s_code=self.gc_start)
 
         # set the Source File attribute with the calculated GCode
@@ -576,8 +590,9 @@ class CNCJobObject(FlatCAMObj, CNCjob):
             # gc is text
             self.source_file = gc
 
-        if self.append_snippet != '' or self.prepend_snippet != '':
-            self.ui.snippets_cb.set_value(True)
+        self.ui.snippets_cb.blockSignals(True)
+        self.ui.snippets_cb.set_value(self.snippets_enabled)
+        self.ui.snippets_cb.blockSignals(False)
 
         # Show/Hide Advanced Options
         app_mode = self.app.options["global_app_level"]
@@ -772,13 +787,27 @@ class CNCJobObject(FlatCAMObj, CNCjob):
             preamble = self.prepend_snippet
             postamble = self.append_snippet
 
+        self.snippets_enabled = self.ui.snippets_cb.get_value()
+
         gco = self.export_gcode(preamble=preamble, postamble=postamble, to_file=True)
         if gco == 'fail':
             self.app.inform.emit('[ERROR_NOTCL] %s %s...' % (_('Failed.'), _('CNC Machine Code could not be updated')))
             return
         else:
             self.source_file = gco.getvalue()
+            self.app.should_we_save = True
             self.app.inform.emit('[success] %s...' % _('CNC Machine Code was updated'))
+
+    def on_apply_bookends(self):
+        """Store and preview the start/end G-code for this CNC job."""
+        self.prepend_snippet = self.ui.prepend_text.get_value()
+        self.append_snippet = self.ui.append_text.get_value()
+        enabled = bool(self.prepend_snippet or self.append_snippet)
+
+        self.ui.snippets_cb.blockSignals(True)
+        self.ui.snippets_cb.set_value(enabled)
+        self.ui.snippets_cb.blockSignals(False)
+        self.on_update_source_file()
 
     def gcode_header(self, comment_start_symbol=None, comment_stop_symbol=None):
         """
@@ -913,7 +942,7 @@ class CNCJobObject(FlatCAMObj, CNCjob):
         else:
             return 'M02'
 
-    def export_gcode(self, filename=None, preamble='', postamble='', to_file=False, from_tcl=False, glob_gcode='',
+    def export_gcode(self, filename=None, preamble=None, postamble=None, to_file=False, from_tcl=False, glob_gcode='',
                      s_code=''):
         """
         This will save the GCode from the Gcode object to a file on the OS filesystem
@@ -931,10 +960,7 @@ class CNCJobObject(FlatCAMObj, CNCjob):
         start_code = self.gc_start if s_code == '' else s_code
         include_header = True
 
-        if preamble == '':
-            preamble = self.app.options["cncjob_prepend"]
-        if postamble == '':
-            postamble = self.app.options["cncjob_append"]
+        preamble, postamble = resolve_gcode_bookends(self.app.options, preamble, postamble)
 
         # try:
         #     if self.special_group:

@@ -147,7 +147,11 @@ class AppPreProcTools(object, metaclass=ABCPreProcRegister):
 
 
 def load_preprocessors(app, include_user=True):
-    preprocessors_path_search = [os.path.join('preprocessors', '*.py')]
+    base_dir = os.path.dirname(sys.executable) if getattr(sys, 'frozen', False) else os.path.dirname(os.path.abspath(__file__))
+    preprocessors_path_search = [
+        os.path.join(base_dir, 'preprocessors', '*.py'),
+        os.path.join('preprocessors', '*.py')
+    ]
     if include_user:
         preprocessors_path_search.insert(0, os.path.join(app.data_path, 'preprocessors', '*.py'))
     import glob

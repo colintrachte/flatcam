@@ -10,10 +10,10 @@ self-contained file set, the same Context:/Implement: lists docs/roadmap.md
 already uses for every item.
 
 Usage:
-    python helper_scripts/context_pack.py FILE [FILE ...]
-    python helper_scripts/context_pack.py --model kimi FILE [FILE ...]
-    python helper_scripts/context_pack.py --out scratch.txt FILE [FILE ...]
-    python helper_scripts/context_pack.py --max-chars 100000 FILE [FILE ...]
+    python helper_scripts/PMT/context_pack.py FILE [FILE ...]
+    python helper_scripts/PMT/context_pack.py --model kimi FILE [FILE ...]
+    python helper_scripts/PMT/context_pack.py --out scratch.txt FILE [FILE ...]
+    python helper_scripts/PMT/context_pack.py --max-chars 100000 FILE [FILE ...]
 
 With --model, warns (does not block) if the file count or character count
 exceeds that model's known session budget. By default the bundle is written
@@ -89,21 +89,26 @@ LANG_MAP = {
 
 
 def repo_root() -> Path:
-    """Resolve the repo root via git so headers stay repo-relative regardless of cwd."""
+    """Resolve the repo containing this script, regardless of the launch directory."""
+    script_dir = Path(__file__).resolve().parent
     try:
         out = subprocess.check_output(
-            ["git", "rev-parse", "--show-toplevel"], stderr=subprocess.DEVNULL
+            ["git", "-C", str(script_dir), "rev-parse", "--show-toplevel"],
+            stderr=subprocess.DEVNULL,
+            # The Quest Board runs under pythonw; without this, git flashes a console.
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0,
         )
-        return Path(out.decode().strip())
+        return Path(out.decode().strip()).resolve()
     except Exception:
-        # Not fatal — but headers/relative paths now depend on where this was run from,
-        # which is worth knowing when a pack's paths look wrong.
+        # Keep standalone/exported copies usable without making their behavior depend on
+        # whichever directory happened to launch them.
+        fallback = script_dir.parents[1]
         print(
-            "note: not inside a git repository — paths resolve relative to the "
-            "current directory instead of a repo root.",
+            f"note: helper scripts are not inside a git repository — paths resolve "
+            f"relative to {fallback}.",
             file=sys.stderr,
         )
-        return Path.cwd()
+        return fallback
 
 
 def is_binary(p: Path) -> bool:

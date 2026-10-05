@@ -8,12 +8,13 @@ one or more tasks in a sortable/filterable table -> preview the assembled
 pack -> copy / save / send.
 
 Usage:
-    python helper_scripts/pack_task.py
+    python helper_scripts/PMT/pack_task.py
 
 No new dependencies: tkinter is stdlib; network calls reuse query_model.py's
 existing urllib-based client.
 """
 
+import contextlib
 import json
 import os
 import queue
@@ -24,7 +25,7 @@ import threading
 import tkinter as tk
 import traceback
 from pathlib import Path
-from tkinter import filedialog, messagebox, scrolledtext, ttk
+from tkinter import filedialog, scrolledtext, ttk
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import context_pack  # noqa: E402
@@ -35,6 +36,7 @@ from pack_delivery import (
     INBOX_FILENAME_MAX as INBOX_FILENAME_MAX,
 )
 from pack_delivery import (
+    OPENROUTER_FUSION_DOC_URL,
     OPENROUTER_KEY_FILE,
     OPENROUTER_MODELS,
     PORTABLE_MODE,
@@ -46,12 +48,15 @@ from pack_delivery import (
     _load_saved_key,
     _save_key,
     append_inbox_response,
+    build_fusion_prompt,
     build_repository_handoff,
     build_task_prompt,
     compact_context_body,
     count_inbox_responses,
     ensure_response_work_dirs,
     inbox_path,
+    openrouter_model_choices,
+    read_inbox_responses,
     select_handoff,
 )
 from pack_delivery import (
@@ -70,7 +75,9 @@ from task_editor import (
     DiffPreviewDialog as DiffPreviewDialog,
 )
 from task_editor import (
+    SimpleTaskDialog,
     TaskEditorDialog,
+    _section_headings,
     _wrap_with_parent,
     delete_task_block,
     derive_task_readiness,
@@ -104,19 +111,25 @@ from task_editor import (
     roadmap_diff as roadmap_diff,
 )
 from task_editor import (
+    task_field_suggestions as task_field_suggestions,
+)
+from task_editor import (
     validate_task_fields as validate_task_fields,
 )
 from task_records import (
     Task,
     blocker_summary,
+    capture_raw_intent,
     derive_reverse_relationships,
+    latest_raw_intent_path,
     parse_tasks,
+    pending_raw_intents,
     ready_tasks,
     split_header,
-    task_order_advisories,
+    task_execution_constraints,
 )
 
-SCRIPT_ROOT = Path(__file__).resolve().parent.parent
+SCRIPT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_ROADMAP = SCRIPT_ROOT / "docs" / "roadmap.md"
 DEFAULT_SHIPPED = SCRIPT_ROOT / "docs" / "shipped.md"
 # Forward-only high-water mark for generated **Context Load:**. The legacy filename is
@@ -124,71 +137,22 @@ DEFAULT_SHIPPED = SCRIPT_ROOT / "docs" / "shipped.md"
 # _combined_score) stays stable across sessions instead of rescaling every refresh.
 CONTEXT_LOAD_CEILING_PATH = Path(__file__).resolve().parent / "context_load_ceiling.txt"
 LEGACY_EFFORT_CEILING_PATH = Path(__file__).resolve().parent / "effort_ceiling.txt"
+# Immutable author input awaiting AI assimilation. Writing here is the whole of the
+# author's job: an intent is evidence, not a task, and only assimilate.py turns one
+# into Draft roadmap tasks.
+RAW_INTENT_DIR = Path(__file__).resolve().parent / "intent_inbox"
 
 CHECK_EMPTY = "☐"  # ☐
 CHECK_FULL = "☑"  # ☑
 
 
-def _score_int(t: "Task") -> int:
-    score, _ = split_header(t.header)
-    return int(score) if score.isdigit() else 0
-
-
-def _effort_int(t: "Task") -> int | None:
-    return int(t.effort) if t.effort.isdigit() else None
-
-
-def _read_effort_ceiling() -> int:
-    for path in (CONTEXT_LOAD_CEILING_PATH, LEGACY_EFFORT_CEILING_PATH):
-        try:
-            value = max(1, int(path.read_text(encoding="utf-8").strip()))
-        except (FileNotFoundError, ValueError):
-            continue
-        if path == LEGACY_EFFORT_CEILING_PATH and not CONTEXT_LOAD_CEILING_PATH.exists():
-            CONTEXT_LOAD_CEILING_PATH.write_text(str(value), encoding="utf-8")
-        return value
-    return 1
-
-
-def _update_effort_ceiling(tasks: list["Task"]) -> int:
-    """Raise the persisted ceiling if any open task's Context Load exceeds it; never
-    lowers it. Returns the effective ceiling to normalize against."""
-    stored = _read_effort_ceiling()
-    seen_max = max((_effort_int(t) or 0 for t in tasks), default=0)
-    ceiling = max(stored, seen_max)
-    if ceiling != stored:
-        CONTEXT_LOAD_CEILING_PATH.write_text(str(ceiling), encoding="utf-8")
-    return ceiling
-
-
-def _combined_score(t: "Task", effort_ceiling: int) -> float:
-    """Value-density, with Context Load normalized onto the same 1-5 scale as score (the
-    persisted ceiling maps to 5) before dividing — otherwise the metric's much larger
-    raw range (1 to 1000+) swamps score's 1-5 range and the ratio is effectively just
-    1/effort. Squared, not linear: a task twice as complex costs more than twice as much
-    once you're past small/mechanical size (route_tasks.py's own tier bumps aren't linear
-    either). 0 when effort isn't known yet (unrouted)."""
-    effort = _effort_int(t)
-    score = _score_int(t)
-    if effort is None or score == 0:
-        return 0.0
-    effort_scaled = 1 + 4 * (min(effort, effort_ceiling) / effort_ceiling) ** 2
-    return score / effort_scaled
-
-
-def _model_breakdown(t: "Task") -> bool:
-    """True when the task got bumped all the way to claude purely for size (too many
-    files or too many chars — route_tasks.py's own routing rules), not because it's
-    Class 3. This is the dividing line where free/local models stop being viable at all,
-    as opposed to gemini->kimi bumps which just move within free-tier capacity."""
-    return t.task_class != "3" and t.route == "claude"
-
-
-def _default_sort_key(t: "Task") -> tuple[int, int]:
-    """Highest score first; lowest Context Load breaks ties within the same score.
-    Unrouted (unknown) load sorts last within its score tier."""
-    effort = _effort_int(t)
-    return (-_score_int(t), effort if effort is not None else 10**9)
+from scoring import (
+    _combined_score,
+    _default_sort_key,
+    _model_breakdown,
+    _read_effort_ceiling,
+    _update_effort_ceiling,
+)
 
 
 class App(tk.Tk):
@@ -258,14 +222,167 @@ class App(tk.Tk):
         self.qwen_detected_model = None  # set by "Detect Now", used only for the preview
         self._delete_undo = None
 
+        # Messages and questions appear in this bar — the app never opens popups. Its slot
+        # is packed before the page frames so it keeps its place as pages are swapped.
+        message_slot = ttk.Frame(self)
+        message_slot.pack(side="bottom", fill="x")
+        self.messages = gui_theme.MessageBar(message_slot)
+        self._panel = None  # an in-window panel shown in place of the current page
+        self._panel_return = None
+
         self.picker_frame = ttk.Frame(self, padding=12)
+        self.capture_frame = ttk.Frame(self, padding=12)
         self.pack_frame = ttk.Frame(self, padding=12)
         self.send_frame = ttk.Frame(self, padding=12)
+        self.current_intent_path = latest_raw_intent_path(RAW_INTENT_DIR)
         self._build_picker_frame()
+        self._build_capture_frame()
         self._build_pack_frame()
         self._build_send_frame()
+        self._refresh_intent_status()
         self._load_tasks()
         self.picker_frame.pack(fill="both", expand=True)
+
+    # ── in-window messages and panels (this app never opens popups) ──
+
+    def _notify(self, title, message="", level="info"):
+        text = f"{title}: {message.strip()}" if message and message.strip() else title
+        self.messages.show(text, level)
+
+    def _notify_info(self, title, message="", **_ignored):
+        self._notify(title, message, "info")
+
+    def _notify_warning(self, title, message="", **_ignored):
+        self._notify(title, message, "warning")
+
+    def _notify_error(self, title, message="", **_ignored):
+        self._notify(title, message, "error")
+
+    def _visible_page(self):
+        for frame in (self.picker_frame, self.capture_frame, self.pack_frame, self.send_frame):
+            if frame.winfo_manager():
+                return frame
+        return self.picker_frame
+
+    def _show_panel(self, title):
+        """Show an in-window panel in place of the current page; returns its body frame.
+        ✕ Close (or _close_panel) returns to the page that was showing."""
+        if self._panel is not None:
+            self._panel.destroy()
+        else:
+            self._panel_return = self._visible_page()
+            # Hide every page, not just the first visible one, so the panel always gets
+            # the whole window.
+            for page in (self.picker_frame, self.capture_frame, self.pack_frame, self.send_frame):
+                page.pack_forget()
+        self._panel = ttk.Frame(self, padding=12)
+        header = ttk.Frame(self._panel)
+        header.pack(fill="x")
+        ttk.Label(header, text=title, font=gui_theme.FONT_BOLD).pack(side="left")
+        ttk.Button(header, text="✕ Close", command=self._close_panel).pack(side="right")
+        body = ttk.Frame(self._panel)
+        body.pack(fill="both", expand=True, pady=(8, 0))
+        self._panel.pack(fill="both", expand=True)
+        return body
+
+    def _close_panel(self):
+        if self._panel is None:
+            return
+        self._panel.destroy()
+        self._panel = None
+        (self._panel_return or self.picker_frame).pack(fill="both", expand=True)
+        self._panel_return = None
+
+    # ── capture page: raw intent in, no dialog, no JSON ──
+
+    def _build_capture_frame(self):
+        """Full page for writing down what you want done.
+
+        Deliberately its own page rather than a strip above the task list: the author
+        needs room to type, and the picker needs its whole height for the task tree.
+        Nothing here opens a window — results land on the status label.
+        """
+        f = self.capture_frame
+        f.columnconfigure(0, weight=1)
+        f.rowconfigure(2, weight=1)
+
+        topnav = ttk.Frame(f)
+        topnav.grid(row=0, column=0, sticky="ew", pady=(0, 8))
+        ttk.Button(topnav, text="← Back", command=self._on_back_from_capture).pack(side="left")
+
+        ttk.Label(
+            f,
+            text=(
+                "Write what you want done, in plain words. No score, no class, no files — "
+                "an AI session reads the repository and turns this into Draft roadmap tasks."
+            ),
+            font=gui_theme.FONT_BOLD,
+            justify="left",
+        ).grid(row=1, column=0, sticky="ew")
+
+        self.raw_intent_text = scrolledtext.ScrolledText(f, wrap="word", height=12)
+        self.raw_intent_text.grid(row=2, column=0, sticky="nsew", pady=(6, 8))
+
+        actions = ttk.Frame(f)
+        actions.grid(row=3, column=0, sticky="ew")
+        ttk.Button(
+            actions, text="Save for AI", style="Accent.TButton", command=self._on_capture_text
+        ).pack(side="left")
+        ttk.Button(actions, text="Clear", command=self._on_clear_intent).pack(side="left", padx=6)
+
+        self.intent_status = ttk.Label(f, text="", foreground=gui_theme.COLOR_MUTED, justify="left")
+        self.intent_status.grid(row=4, column=0, sticky="ew", pady=(8, 0))
+        _wrap_with_parent(self.intent_status, f)
+
+    def _refresh_intent_status(self):
+        """Report capture state on the page's own label. Never opens a window."""
+        pending = pending_raw_intents(RAW_INTENT_DIR)
+        if not pending:
+            self.intent_status.configure(
+                text="Nothing saved yet. Type above and press Save for AI.",
+                foreground=gui_theme.COLOR_MUTED,
+            )
+        else:
+            self.intent_status.configure(
+                text=(
+                    f"{len(pending)} note(s) saved and waiting for assimilation "
+                    f"(latest: {pending[-1].stem}).\n"
+                    "An AI session turns these into Draft tasks with: "
+                    "python helper_scripts/PMT/assimilate.py"
+                ),
+                foreground=gui_theme.COLOR_MUTED,
+            )
+        if hasattr(self, "capture_button"):
+            label = "✎ Capture Intent →"
+            if pending:
+                label = f"✎ Capture Intent ({len(pending)}) →"
+            self.capture_button.configure(text=label)
+
+    def _on_goto_capture(self):
+        self.picker_frame.pack_forget()
+        self.capture_frame.pack(fill="both", expand=True)
+        self._refresh_intent_status()
+        self.raw_intent_text.focus_set()
+
+    def _on_back_from_capture(self):
+        self.capture_frame.pack_forget()
+        self.picker_frame.pack(fill="both", expand=True)
+
+    def _on_clear_intent(self):
+        self.raw_intent_text.delete("1.0", "end")
+        self._refresh_intent_status()
+
+    def _on_capture_text(self):
+        text = self.raw_intent_text.get("1.0", "end").strip()
+        try:
+            self.current_intent_path = capture_raw_intent(RAW_INTENT_DIR, text, "typed input")
+        except (OSError, ValueError) as exc:
+            # Inline, not a message box: an empty box or an over-long paste is an
+            # ordinary mistake, not an event worth interrupting the session for.
+            self.intent_status.configure(text=f"Not saved: {exc}", foreground="#a00")
+            return
+        self.raw_intent_text.delete("1.0", "end")
+        self._refresh_intent_status()
 
     def refresh_routes(self) -> list[str]:
         """Re-stamp **Route:**/**Chars:** in roadmap.md (same effect as route_tasks.py's
@@ -274,7 +391,7 @@ class App(tk.Tk):
         laxer write path than the CLI. Raises RuntimeError if the output looks truncated."""
         text = self.ROADMAP_PATH.read_text(encoding="utf-8")
         lines = text.splitlines(keepends=True)
-        updated = route_tasks.process_roadmap(lines, self.ROADMAP_PATH, context_pack.repo_root())
+        updated = route_tasks.process_roadmap(lines, self.ROADMAP_PATH, self.root_dir)
         route_tasks.write_roadmap(self.ROADMAP_PATH, lines, updated)
         return updated
 
@@ -309,6 +426,7 @@ class App(tk.Tk):
         )
         workflow_actions = self._picker_action_group(
             (
+                ("✎ Capture Intent →", self._on_goto_capture, "capture_button"),
                 ("Mark Complete →", self._on_mark_complete, None),
                 ("Pack →", self._on_pack, "pack_button"),
             )
@@ -323,7 +441,8 @@ class App(tk.Tk):
             f,
             text=(
                 "Pick one or more roadmap tasks (check the box to include in the pack). "
-                "Ready View is advisory; Show All lets you pack work in any order:"
+                "Ready View shows executable work; Show All also exposes work that still "
+                "needs definition or prerequisites:"
             ),
             font=("", 11, "bold"),
             justify="left",
@@ -345,6 +464,7 @@ class App(tk.Tk):
 
         columns = (
             "sel",
+            "order",
             "score",
             "effort",
             "combined",
@@ -359,6 +479,7 @@ class App(tk.Tk):
         # (heading label, width, whether this column absorbs extra widget width)
         col_spec = {
             "sel": ("", 26, False),
+            "order": ("Order", 52, False),
             "score": ("Score", 60, False),
             "effort": ("Context Load", 85, False),
             "combined": ("Value/Load", 80, False),
@@ -387,6 +508,9 @@ class App(tk.Tk):
         vsb.grid(row=0, column=1, sticky="ns")
         hsb.grid(row=1, column=0, sticky="ew")
         self.tree.bind("<Button-1>", self._on_tree_click)
+        self.tree.bind("<Double-1>", self._on_tree_double_click)
+        self.tree.bind("<Return>", self._on_tree_edit_key)
+        self.tree.bind("<F2>", self._on_tree_edit_key)
         gui_theme.tag_stripes(self.tree)
 
     def _picker_action_group(self, actions):
@@ -424,24 +548,28 @@ class App(tk.Tk):
         try:
             lines = self.refresh_routes()
         except FileNotFoundError:
-            messagebox.showerror("roadmap.md not found", f"Could not find {self.ROADMAP_PATH}")
+            self._notify_error("roadmap.md not found", f"Could not find {self.ROADMAP_PATH}")
             self.tree.delete(*self.tree.get_children())
             return
         except (RuntimeError, ValueError) as e:
             # write_roadmap refused a truncated-looking rewrite — the file on disk is
             # untouched; surface the refusal instead of showing silently stale routes.
-            messagebox.showerror("Roadmap refresh failed", str(e))
+            self._notify_error("Roadmap refresh failed", str(e))
             self.tree.delete(*self.tree.get_children())
             return
         self.roadmap_lines = lines  # what task.start/task.end index into — see _on_mark_complete
-        self.tasks = parse_tasks(lines, self.root_dir)
-        derive_reverse_relationships(self.tasks)
         lifecycle_lines = list(lines)
         if self.SHIPPED_PATH.is_file():
             lifecycle_lines.extend(
                 self.SHIPPED_PATH.read_text(encoding="utf-8").splitlines(keepends=True)
             )
-        derive_task_readiness(self.tasks, lines, self.root_dir, task_statuses(lifecycle_lines))
+        # Parsing and readiness both resolve every task's file lists; resolve each once.
+        with route_tasks.disk_facts_cached():
+            self.tasks = parse_tasks(lines, self.root_dir)
+            derive_reverse_relationships(self.tasks)
+            derive_task_readiness(
+                self.tasks, lines, self.root_dir, task_statuses(lifecycle_lines)
+            )
         self.effort_ceiling = _update_effort_ceiling(self.tasks)
         self._apply_filter()
 
@@ -451,20 +579,45 @@ class App(tk.Tk):
         self._apply_filter()
 
     def _apply_filter(self):
-        q = self.filter_var.get().strip().lower()
-        if q:
-            # Matches header/title, section heading, class, and route — not just the
-            # header. A research task's own title rarely contains its section's theme
-            # word; that word only lives in the section heading above it.
+        q_raw = self.filter_var.get().strip().lower()
+        terms = [t for t in re.split(r"\s+", q_raw) if t]
+
+        def _task_blob(t: Task) -> str:
+            """One big lowercased string containing every searchable part of the task."""
+            _, title = split_header(t.header)
+            parts: list[str] = [
+                t.id,
+                t.header,
+                title,
+                t.section,
+                t.task_class,
+                t.status,
+                t.route,
+                str(t.effort),
+                getattr(t, "description", ""),
+                getattr(t, "body", ""),
+                getattr(t, "name", ""),
+            ]
+            try:
+                if self.roadmap_lines and 0 <= t.start < t.end <= len(self.roadmap_lines):
+                    parts.append("".join(self.roadmap_lines[t.start : t.end]))
+            except Exception:
+                pass
+
+            for p in getattr(t, "files", []) or []:
+                parts.append(str(p))
+            for p in getattr(t, "missing", []) or []:
+                parts.append(str(p))
+
+            for v in getattr(t, "__dict__", {}).values():
+                if isinstance(v, str):
+                    parts.append(v)
+
+            return "\n".join(str(x) for x in parts if x).lower()
+
+        if terms:
             self.filtered_tasks = [
-                t
-                for t in self.tasks
-                if q in t.header.lower()
-                or q in t.section.lower()
-                or q in t.task_class.lower()
-                or q in t.status.lower()
-                or q in t.id.lower()
-                or q in t.route.lower()
+                t for t in self.tasks if all(term in _task_blob(t) for term in terms)
             ]
         else:
             self.filtered_tasks = list(self.tasks)
@@ -511,6 +664,7 @@ class App(tk.Tk):
                 tags=(gui_theme.stripe_tag(idx),),
                 values=(
                     CHECK_EMPTY,
+                    t.roadmap_order,
                     score_col,
                     t.effort,
                     combined_col,
@@ -528,7 +682,7 @@ class App(tk.Tk):
             self.tree.focus(children[0])
             self.tree.selection_set(children[0])
 
-    NUMERIC_COLS = {"score", "effort", "combined", "files"}
+    NUMERIC_COLS = {"order", "score", "effort", "combined", "files"}
 
     @staticmethod
     def _cell_sort_key(col, value):
@@ -591,7 +745,7 @@ class App(tk.Tk):
         None otherwise."""
         tasks = self._selected_tasks()
         if len(tasks) != 1:
-            messagebox.showinfo(
+            self._notify_info(
                 "Select exactly one task",
                 f"Check exactly one task (or click a single row) before continuing — "
                 f"{len(tasks)} currently selected.",
@@ -600,7 +754,174 @@ class App(tk.Tk):
         return tasks[0]
 
     def _on_new_task(self):
-        TaskEditorDialog(self, task=None)
+        tasks = self._selected_tasks()
+        initial_sec = tasks[0].section if tasks else None
+        SimpleTaskDialog(self, initial_section=initial_sec)
+
+    EDITABLE_COLUMNS = {"score", "class", "status", "section", "title"}
+
+    def _on_tree_double_click(self, event):
+        if self.tree.identify_region(event.x, event.y) != "cell":
+            return
+        row_iid = self.tree.identify_row(event.y)
+        col_id = self.tree.identify_column(event.x)
+        if not row_iid or not col_id:
+            return
+        try:
+            col_idx = int(col_id.replace("#", "")) - 1
+            cols = self.tree["columns"]
+            if col_idx < 0 or col_idx >= len(cols):
+                return
+            col_name = cols[col_idx]
+        except (ValueError, IndexError):
+            return
+
+        if col_name in self.EDITABLE_COLUMNS:
+            self._start_cell_edit(row_iid, col_name, col_id)
+        else:
+            self._on_edit_task()
+
+    def _on_tree_edit_key(self, event):
+        focus = self.tree.focus()
+        if not focus:
+            return
+        self._start_cell_edit(focus, "status", "#7")
+
+    def _cancel_cell_edit(self):
+        if hasattr(self, "_active_cell_editor") and self._active_cell_editor:
+            with contextlib.suppress(Exception):
+                self._active_cell_editor.destroy()
+            self._active_cell_editor = None
+
+    def _start_cell_edit(self, row_iid: str, col_name: str, col_id: str):
+        self._cancel_cell_edit()
+        bbox = self.tree.bbox(row_iid, col_id)
+        if not bbox:
+            return
+        x, y, w, h = bbox
+        try:
+            task_idx = int(row_iid)
+            if task_idx >= len(self.filtered_tasks):
+                return
+            task = self.filtered_tasks[task_idx]
+        except (ValueError, IndexError):
+            return
+
+        block = self.roadmap_lines[task.start : task.end]
+        fields = parse_task_fields(block)
+
+        editor = None
+        if col_name == "score":
+            editor = ttk.Combobox(
+                self.tree,
+                values=["1", "2", "3", "4", "5"],
+                state="readonly",
+                width=4,
+            )
+            editor.set(fields.get("score") or "3")
+        elif col_name == "class":
+            editor = ttk.Combobox(
+                self.tree,
+                values=["1", "2", "3"],
+                state="readonly",
+                width=4,
+            )
+            editor.set(fields.get("task_class") or "1")
+        elif col_name == "status":
+            editor = ttk.Combobox(
+                self.tree,
+                values=[
+                    "Draft",
+                    "Defined",
+                    "Ready",
+                    "In Progress",
+                    "Blocked",
+                    "Held",
+                    "Deferred",
+                ],
+                width=12,
+            )
+            editor.set(fields.get("status") or "Draft")
+        elif col_name == "section":
+            sections = _section_headings(self.roadmap_lines)
+            editor = ttk.Combobox(
+                self.tree,
+                values=sections,
+                state="readonly",
+                width=24,
+            )
+            editor.set(task.section)
+        elif col_name == "title":
+            editor = ttk.Entry(self.tree)
+            editor.insert(0, fields.get("title") or "")
+
+        if editor is None:
+            return
+
+        self._active_cell_editor = editor
+        editor.place(x=x, y=y, width=max(w, 80), height=h)
+        editor.focus_set()
+
+        def commit(event=None):
+            if not editor.winfo_exists():
+                return
+            new_val = editor.get().strip()
+            self._cancel_cell_edit()
+            if not new_val:
+                return
+
+            saved_task_id = task.id
+            if col_name == "section":
+                if new_val != task.section:
+                    try:
+                        new_lines = move_task_block(
+                            self.roadmap_lines, task.start, task.end, new_val, block
+                        )
+                        route_tasks.write_roadmap(self.ROADMAP_PATH, self.roadmap_lines, new_lines)
+                        self._load_tasks()
+                    except Exception as e:
+                        self._notify_error("Error moving task", str(e), parent=self)
+            else:
+                if col_name == "score":
+                    fields["score"] = new_val
+                elif col_name == "class":
+                    fields["task_class"] = new_val
+                elif col_name == "status":
+                    fields["status"] = new_val
+                elif col_name == "title":
+                    fields["title"] = new_val
+
+                try:
+                    new_block = build_task_lines(fields)
+                    new_lines = replace_task_block(
+                        self.roadmap_lines, task.start, task.end, new_block
+                    )
+                    route_tasks.write_roadmap(self.ROADMAP_PATH, self.roadmap_lines, new_lines)
+                    self._load_tasks()
+                except Exception as e:
+                    self._notify_error("Error saving task", str(e), parent=self)
+
+            # Restore focus to edited task
+            for iid in self.tree.get_children():
+                idx = int(iid)
+                if idx < len(self.filtered_tasks) and self.filtered_tasks[idx].id == saved_task_id:
+                    self.tree.selection_set(iid)
+                    self.tree.focus(iid)
+                    self.tree.see(iid)
+                    break
+
+        editor.bind("<Return>", commit)
+        if isinstance(editor, ttk.Combobox):
+            editor.bind("<<ComboboxSelected>>", lambda e: self.after(50, commit))
+        editor.bind("<Escape>", lambda e: self._cancel_cell_edit())
+        editor.bind("<FocusOut>", lambda e: self.after(150, self._check_focus_out))
+
+    def _check_focus_out(self):
+        if hasattr(self, "_active_cell_editor") and self._active_cell_editor:
+            with contextlib.suppress(Exception):
+                focused = self.focus_get()
+                if focused != self._active_cell_editor:
+                    self._cancel_cell_edit()
 
     def _on_edit_task(self):
         task = self._one_selected_task()
@@ -625,7 +946,7 @@ class App(tk.Tk):
         try:
             current = self.ROADMAP_PATH.read_text(encoding="utf-8").splitlines(keepends=True)
             if current != before:
-                messagebox.showerror(
+                self._notify_error(
                     "Roadmap changed",
                     "roadmap.md changed since the task list was loaded. Reload and try again; "
                     "nothing was deleted.",
@@ -636,7 +957,7 @@ class App(tk.Tk):
             # route_tasks' explicit completion/removal path after the stale-file check.
             route_tasks._atomic_write(self.ROADMAP_PATH, "".join(result))
         except OSError as exc:
-            messagebox.showerror("Delete failed", str(exc))
+            self._notify_error("Delete failed", str(exc))
             return False
         self._delete_undo = (before, list(result), title)
         self.undo_delete_button.configure(state="normal")
@@ -654,7 +975,7 @@ class App(tk.Tk):
         try:
             current = self.ROADMAP_PATH.read_text(encoding="utf-8").splitlines(keepends=True)
             if current != expected:
-                messagebox.showerror(
+                self._notify_error(
                     "Cannot undo delete",
                     "roadmap.md changed after the task was deleted. Undo refused to avoid "
                     "overwriting newer work.",
@@ -662,12 +983,12 @@ class App(tk.Tk):
                 return
             route_tasks.write_roadmap(self.ROADMAP_PATH, expected, before)
         except (OSError, RuntimeError) as exc:
-            messagebox.showerror("Undo failed", str(exc))
+            self._notify_error("Undo failed", str(exc))
             return
         self._delete_undo = None
         self.undo_delete_button.configure(state="disabled")
         self._load_tasks()
-        messagebox.showinfo("Delete undone", f"Restored task: {title}")
+        self._notify_info("Delete undone", f"Restored task: {title}")
 
     def _on_mark_complete(self):
         """Human override for route_tasks.py's --complete: mark the checked/focused
@@ -675,22 +996,36 @@ class App(tk.Tk):
         since this removes content from the roadmap and can't be undone from here."""
         tasks = self._selected_tasks()
         if not tasks:
-            messagebox.showinfo(
+            self._notify_info(
                 "No task selected",
                 "Check one or more tasks (or click a row) before marking complete.",
             )
             return
 
-        titles = "\n".join(f"- {split_header(t.header)[1]}" for t in tasks)
-        if not messagebox.askyesno(
-            "Mark complete?",
-            f"Mark {len(tasks)} task(s) as done and move them into {self.SHIPPED_PATH.name}?\n\n"
-            f"{titles}\n\n"
-            "This removes them from the active roadmap and cannot be undone from within "
-            "Quest Board (you'd have to edit the files by hand to reverse it). Continue?",
-        ):
-            return
+        titles = "; ".join(split_header(t.header)[1] for t in tasks)
+        # The question no longer blocks, so the roadmap could be reloaded or edited before
+        # it's answered; task line spans are only valid against this exact snapshot.
+        snapshot = list(self.roadmap_lines)
+        self.messages.ask(
+            f"Mark {len(tasks)} task(s) done and move them into {self.SHIPPED_PATH.name}? "
+            f"{titles}. This removes them from the active roadmap and can't be undone from "
+            "Quest Board.",
+            [("Mark complete", lambda: self._complete_tasks(tasks, snapshot))],
+        )
 
+    def _complete_tasks(self, tasks, snapshot):
+        current = (
+            self.ROADMAP_PATH.read_text(encoding="utf-8").splitlines(keepends=True)
+            if self.ROADMAP_PATH.is_file()
+            else []
+        )
+        if self.roadmap_lines != snapshot or current != snapshot:
+            self._notify_error(
+                "Roadmap changed",
+                "roadmap.md changed since you asked; nothing was moved. Try again.",
+            )
+            self._load_tasks()
+            return
         shipped_lines = (
             self.SHIPPED_PATH.read_text(encoding="utf-8").splitlines(keepends=True)
             if self.SHIPPED_PATH.is_file()
@@ -1007,6 +1342,9 @@ class App(tk.Tk):
         ttk.Button(inbox_btns, text="Open Inbox Folder", command=self._on_open_inbox_folder).pack(
             side="left"
         )
+        ttk.Button(inbox_btns, text="Copy for Fusion", command=self._on_copy_fusion).pack(
+            side="left", padx=6
+        )
 
         self.inbox_unavailable_label = ttk.Label(
             self.inbox_slot,
@@ -1055,7 +1393,7 @@ class App(tk.Tk):
         try:
             text = self.clipboard_get()
         except tk.TclError:
-            messagebox.showinfo(
+            self._notify_info(
                 "Clipboard unavailable",
                 "The clipboard does not currently contain text to paste.",
             )
@@ -1078,22 +1416,41 @@ class App(tk.Tk):
             )
         except ValueError as e:
             if "empty" in str(e):
-                messagebox.showinfo(
+                self._notify_info(
                     "Nothing to save",
                     "Paste a response with content before saving. The selected filter may "
                     "have removed a boilerplate-only response.",
                 )
             else:
-                messagebox.showerror("Save failed", str(e))
+                self._notify_error("Save failed", str(e))
             return
         except OSError as e:
-            messagebox.showerror("Save failed", str(e))
+            self._notify_error("Save failed", str(e))
             return
         self.inbox_paste_text.delete("1.0", "end")
         self._refresh_inbox_status()
         self._append_status(
             f"[saved response to inbox · {self.slop_filter_mode.get()} slop filter removed "
             f"{removed} chars]"
+        )
+
+    def _on_copy_fusion(self):
+        """Optional helper for the fusion pass (usually done outside PMT): copy one prompt
+        holding every saved response. Never prompts or blocks; feedback goes in the inbox
+        status line."""
+        if self._current_inbox_path is None or not self.current_tasks:
+            return
+        responses = read_inbox_responses(self._current_inbox_path)
+        if not responses:
+            self.inbox_status_label.config(text="No saved responses yet — nothing to fuse.")
+            return
+        task = self.current_tasks[0]
+        _, title = split_header(task.header)
+        self.clipboard_clear()
+        self.clipboard_append(build_fusion_prompt(title, responses, prompt=task.prompt))
+        self.inbox_status_label.config(
+            text=f"Copied a fusion prompt with {len(responses)} saved responses — paste it "
+            "into the model you fuse with."
         )
 
     def _on_open_inbox_folder(self):
@@ -1111,7 +1468,7 @@ class App(tk.Tk):
     def _on_pack(self):
         tasks = self._selected_tasks()
         if not tasks:
-            messagebox.showinfo(
+            self._notify_info(
                 "No task selected", "Check one or more tasks (or click a row) before packing."
             )
             return
@@ -1120,14 +1477,11 @@ class App(tk.Tk):
             lifecycle_lines.extend(
                 self.SHIPPED_PATH.read_text(encoding="utf-8").splitlines(keepends=True)
             )
-        advisories = task_order_advisories(tasks, task_statuses(lifecycle_lines))
-        if advisories and not messagebox.askyesno(
-            "Pack blocked work?",
-            "Quest Board found unresolved blockers:\n\n"
-            + "\n".join(f"- {advisory}" for advisory in advisories)
-            + "\n\nThis warning is advisory. Pack the selected task(s) anyway?",
-        ):
-            return
+        # Building a pack is read-only preparation (see task_execution_constraints): an
+        # unshipped prerequisite, a non-Ready status or an ordering preference is a
+        # heads-up shown with the pack, never a reason to refuse it.
+        blockers, preferences = task_execution_constraints(tasks, task_statuses(lifecycle_lines))
+        advisories = blockers + preferences
 
         files = []
         seen = set()
@@ -1175,7 +1529,7 @@ class App(tk.Tk):
                     name = route_tasks.external_ref_name(m)
                     lines.append(
                         f"- {m} — unregistered reference `{name}`; search for it "
-                        f"yourself, or add a hint to helper_scripts/external_refs.json"
+                        f"yourself, or add a hint to helper_scripts/PMT/external_refs.json"
                     )
             prompt_body += (
                 "\n\nThe following referenced files are not bundled in the context pack above "
@@ -1207,6 +1561,10 @@ class App(tk.Tk):
             f"[full portable load {portable_chars:,} chars · repository-aware "
             f"transmission {compact_chars:,} chars]"
         )
+        if advisories:
+            self._append_status(
+                "⚠ Heads-up (packed anyway):\n" + "\n".join(f"  - {a}" for a in advisories)
+            )
         self.picker_frame.pack_forget()
         self.pack_frame.pack(fill="both", expand=True)
 
@@ -1239,7 +1597,7 @@ class App(tk.Tk):
             parts.append(
                 f"[{len(external_missing)} external reference file(s) not bundled — search "
                 f"hints included in the prompt below for the AI to find them itself; or add a "
-                f"local clone path to helper_scripts/external_ref_paths.txt to bundle them instead]"
+                f"local clone path to helper_scripts/PMT/external_ref_paths.txt to bundle them instead]"
             )
         if other_missing:
             shown = ", ".join(other_missing[:3])
@@ -1394,33 +1752,31 @@ class App(tk.Tk):
         self.btn_send.state(["!disabled"])
         if status == "error":
             self.send_status_label.config(text="[send failed]")
-            messagebox.showerror("Send failed", payload)
+            self._notify_error("Send failed", payload)
             return
         self.send_status_label.config(text="[response received]")
         self._show_response(payload)
 
     def _show_response(self, text):
-        win = tk.Toplevel(self)
-        win.title("Model response")
-        win.geometry("820x640")  # initial size only
-        win.resizable(True, True)
+        body = self._show_panel("Model response")
 
         def copy():
             self.clipboard_clear()
             self.clipboard_append(text)
+            self._notify_info("Copied the response to the clipboard")
 
         def save():
             path = filedialog.asksaveasfilename(defaultextension=".md", initialfile="response.md")
             if path:
                 Path(path).write_text(text, encoding="utf-8")
+                self._notify_info("Saved", path)
 
-        btns = ttk.Frame(win)
+        btns = ttk.Frame(body)
         btns.pack(side="bottom", fill="x")
         ttk.Button(btns, text="Copy", command=copy).pack(side="left", padx=6, pady=6)
         ttk.Button(btns, text="Save", command=save).pack(side="left")
-        ttk.Button(btns, text="Close", command=win.destroy).pack(side="right", padx=6)
 
-        box = scrolledtext.ScrolledText(win, wrap="word")
+        box = scrolledtext.ScrolledText(body, wrap="word")
         box.pack(fill="both", expand=True)
         box.insert("1.0", text)
 
@@ -1533,9 +1889,17 @@ class App(tk.Tk):
         )
         _wrap_with_parent(self.remember_help, settings, inset=140)
 
-        ttk.Label(settings, text="Max tokens:").grid(row=6, column=0, sticky="w")
+        ttk.Label(settings, text="Max output tokens:").grid(row=6, column=0, sticky="w")
         self.max_tokens_entry = ttk.Entry(settings, textvariable=self.send_max_tokens, width=8)
         self.max_tokens_entry.grid(row=6, column=1, sticky="w", padx=6)
+        max_tokens_help = ttk.Label(
+            settings,
+            text="Caps the generated response; it does not limit the input context pack.",
+            foreground=gui_theme.COLOR_MUTED,
+            justify="left",
+        )
+        max_tokens_help.grid(row=6, column=2, sticky="w")
+        _wrap_with_parent(max_tokens_help, settings, inset=300)
 
         ttk.Button(f, text="Refresh Preview", command=self._refresh_send_preview).pack(
             anchor="w", pady=(0, 4)
@@ -1578,6 +1942,14 @@ class App(tk.Tk):
                 text="Fetch free models",
                 command=self._fetch_openrouter_models,
             ).grid(row=0, column=2, sticky="e")
+            fusion_link = ttk.Label(
+                self.model_row,
+                text="What is Fusion?",
+                foreground=gui_theme.COLOR_ACCENT,
+                cursor="hand2",
+            )
+            fusion_link.grid(row=1, column=1, sticky="w", padx=6, pady=(3, 0))
+            fusion_link.bind("<Button-1>", lambda _event: self._open_url(OPENROUTER_FUSION_DOC_URL))
         else:
             label = self.qwen_detected_model or "(auto-detected at send time)"
             ttk.Label(self.model_row, text=label, foreground=gui_theme.COLOR_MUTED).grid(
@@ -1590,6 +1962,12 @@ class App(tk.Tk):
     def _reset_endpoint(self):
         self.send_endpoint.set(self._default_endpoint(self.send_target.get()))
         self._refresh_send_preview()
+
+    @staticmethod
+    def _open_url(url):
+        import webbrowser
+
+        webbrowser.open(url)
 
     def _on_target_changed(self):
         target = self.send_target.get()
@@ -1608,7 +1986,7 @@ class App(tk.Tk):
         try:
             self.qwen_detected_model = query_model._lm_studio_model(base_url)
         except RuntimeError as e:
-            messagebox.showerror("Detect failed", str(e))
+            self._notify_error("Detect failed", str(e))
             return
         self._build_model_row()
         self._refresh_send_preview()
@@ -1622,16 +2000,14 @@ class App(tk.Tk):
         try:
             models = query_model._openrouter_free_models(base_url, api_key or None)
         except RuntimeError as e:
-            messagebox.showerror("Fetch failed", str(e))
+            self._notify_error("Fetch failed", str(e))
             return
         if not models:
-            messagebox.showinfo(
-                "No free models", "OpenRouter returned no ':free' models right now."
-            )
+            self._notify_info("No free models", "OpenRouter returned no ':free' models right now.")
             return
-        self.openrouter_models = models
-        if self.send_model_or.get() not in models:
-            self.send_model_or.set(models[0])
+        self.openrouter_models = openrouter_model_choices(models)
+        if self.send_model_or.get() not in self.openrouter_models:
+            self.send_model_or.set(self.openrouter_models[0])
         self._build_model_row()
         self._refresh_send_preview()
         self.send_status_label.config(text=f"[fetched {len(models)} free model(s)]")
@@ -1694,27 +2070,46 @@ class App(tk.Tk):
             _forget_saved_key()
 
     def _on_send_from_settings(self):
-        if any(t.task_class == "3" for t in self.current_tasks) and not messagebox.askyesno(
-            "Class 3 task",
-            "This is a Class 3 (top review tier) task. Per this project's CLAUDE.md, no "
-            "free-tier model output may be applied to Class 3 code without author review "
-            "and any checklist that tier requires — this send is for read-only research "
-            "only. Continue?",
-        ):
+        lifecycle_lines = list(self.roadmap_lines)
+        if self.SHIPPED_PATH.is_file():
+            lifecycle_lines.extend(
+                self.SHIPPED_PATH.read_text(encoding="utf-8").splitlines(keepends=True)
+            )
+        # Unshipped prerequisites and ordering preferences are heads-ups, not gates: the
+        # send goes ahead and the note stays visible next to the send status.
+        blockers, preferences = task_execution_constraints(
+            self.current_tasks, task_statuses(lifecycle_lines)
+        )
+        advisories = blockers + preferences
+        if advisories:
+            self._append_status(
+                "⚠ Heads-up (sent anyway):\n" + "\n".join(f"  - {a}" for a in advisories)
+            )
+
+        if any(t.task_class == "3" for t in self.current_tasks):
+            self.messages.ask(
+                "This is a Class 3 (top review tier) task. No free-tier model output may be "
+                "applied to Class 3 code without author review and any checklist that tier "
+                "requires — this send is for read-only research only.",
+                [("Send for research", self._send_now)],
+            )
             return
+        self._send_now()
+
+    def _send_now(self):
         if any(t.route.lower().startswith("me") for t in self.current_tasks):
-            messagebox.showinfo("Human-routed task", "Sending this to a model probably won't work.")
+            self._notify_info("Human-routed task", "Sending this to a model probably won't work.")
             return
 
         target, base_url, model_id, api_key, max_tokens = self._current_send_settings()
         prompt = self.prompt_text.get("1.0", "end").strip()
         if not prompt:
-            messagebox.showwarning(
+            self._notify_warning(
                 "No prompt", "Write a task description in the prompt box before sending."
             )
             return
         if target == "openrouter" and not api_key:
-            messagebox.showwarning("No API key", "Enter an OpenRouter API key before sending.")
+            self._notify_warning("No API key", "Enter an OpenRouter API key before sending.")
             return
         # Keep the saved copy current with whatever's in the field now, if the user opted
         # to remember it (they may have typed or edited the key after ticking the box).

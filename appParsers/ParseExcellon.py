@@ -128,10 +128,13 @@ class Excellon(Geometry):
         # *: 0 or more, +: 1 or more, ?: 0 or 1
 
         # M48 - Beginning of Part Program Header
-        self.hbegin_re = re.compile(r'^M48$')
+        self.hbegin_re = re.compile(r'^M48(?:\b|[\s;].*)?$')
 
         # ;HEADER - Beginning of Allegro Program Header
         self.allegro_hbegin_re = re.compile(r'\;\s*(HEADER)')
+
+        # ;EasyEDA or ;DRILL - Beginning of EasyEDA Program Header
+        self.easyeda_hbegin_re = re.compile(r'\;\s*(?:EasyEDA|DRILL)', re.IGNORECASE)
 
         # M95 or % - End of Part Program Header
         # NOTE: % has different meaning in the body
@@ -316,6 +319,18 @@ class Excellon(Geometry):
                     allegro_warning = True
                     self.app.log.warning("Found ALLEGRO start of the header: %s" % eline)
                     continue
+
+                # EasyEDA Header Begin (;EasyEDA or ;DRILL) #
+                if self.easyeda_hbegin_re.search(eline):
+                    in_header = True
+                    headerless = False
+                    self.app.log.warning("Found EasyEDA start of the header: %s" % eline)
+                    continue
+
+                # Implicit Header (Units or Tool Definition before %) #
+                if not in_header and (self.units_re.match(eline) or self.toolset_re.search(eline)):
+                    in_header = True
+                    headerless = False
 
                 # Search for Header End #
                 # Since there might be comments in the header that include header end char (% or M95)

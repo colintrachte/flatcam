@@ -7,6 +7,7 @@
 
 from PyQt6 import QtWidgets, QtCore, QtGui
 from appTool import AppTool
+from appCommon.preprocessor_utils import laser_preprocessor_name
 from appGUI.GUIElements import VerticalScrollArea, FCLabel, FCButton, FCFrame, GLay, FCComboBox, FCCheckBox, \
     FCComboBox2, RadioSet, FCDoubleSpinner, FCSpinner, NumericalEvalTupleEntry, FCTable, \
     OptionalInputSection, OptionalHideInputSection
@@ -1971,7 +1972,8 @@ class ToolMilling(AppTool, Excellon):
 
     def ui_update_l_shape(self, t_type):
         if t_type.upper() == 'L':
-            self.ui.pp_geo_name_cb.set_value('default_laser')
+            configured_pp = self.app.options['tools_mill_ppname_g']
+            self.ui.pp_geo_name_cb.set_value(laser_preprocessor_name(configured_pp))
         else:
             self.ui.pp_geo_name_cb.set_value(self.app.options['tools_mill_ppname_g'])
         self.on_pp_changed()
@@ -2580,7 +2582,7 @@ class ToolMilling(AppTool, Excellon):
             return False, "Error: No tools."
 
         for tool in tools:
-            if tooldia > self.target_obj.tools[tool]["tooldia"]:
+            if tooldia >= self.target_obj.tools[tool]["tooldia"]:
                 mseg = '[ERROR_NOTCL] %s %s: %s' % (_("Milling tool for DRILLS is larger than hole size. Cancelled."),
                                                     _("Tool"),
                                                     str(tool))
@@ -3593,7 +3595,7 @@ class ToolMilling(AppTool, Excellon):
             self.ui.feedrate_probe_entry.setVisible(False)
             self.ui.feedrate_probe_label.hide()
 
-        if 'marlin' in current_pp.lower():
+        if 'marlin' in current_pp.lower() or 'klipper_laser' in current_pp.lower():
             self.ui.feedrate_rapid_label.show()
             self.ui.feedrate_rapid_entry.show()
         else:
@@ -3625,8 +3627,12 @@ class ToolMilling(AppTool, Excellon):
                 self.ui.endz_entry.hide()
 
                 try:
-                    self.ui.frzlabel.hide()
-                    self.ui.feedrate_z_entry.hide()
+                    self.ui.frzlabel.setText('%s:' % _('Laser activation feed'))
+                    self.ui.frzlabel.setToolTip(
+                        _("Feed used immediately before the laser-on command.")
+                    )
+                    self.ui.frzlabel.show()
+                    self.ui.feedrate_z_entry.show()
                 except AttributeError:
                     pass
 
@@ -3668,6 +3674,13 @@ class ToolMilling(AppTool, Excellon):
             self.ui.endz_entry.show()
 
             try:
+                self.ui.frzlabel.setText('%s:' % _('Feedrate Z'))
+                self.ui.frzlabel.setToolTip(
+                    _("Tool speed while drilling\n"
+                      "(in units per minute).\n"
+                      "So called 'Plunge' feedrate.\n"
+                      "This is for linear move G01.")
+                )
                 self.ui.frzlabel.show()
                 self.ui.feedrate_z_entry.show()
             except AttributeError:
@@ -4706,11 +4719,8 @@ class MillingUI:
         # Rapid Feedrate
         self.feedrate_rapid_label = FCLabel('%s:' % _('Feedrate Rapids'))
         self.feedrate_rapid_label.setToolTip(
-            _("Tool speed while drilling\n"
-              "(in units per minute).\n"
-              "This is for the rapid move G00.\n"
-              "It is useful only for Marlin,\n"
-              "ignore for any other cases.")
+            _("Travel speed between cuts in units per minute.\n"
+              "Used by Marlin and Klipper laser preprocessors.")
         )
         self.feedrate_rapid_entry = FCDoubleSpinner(callback=self.confirmation_message)
         self.feedrate_rapid_entry.set_precision(self.decimals)

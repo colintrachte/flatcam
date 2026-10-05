@@ -14,6 +14,8 @@ from camlib import flatten_shapely_geometry
 import math
 import logging
 from copy import deepcopy
+
+from appCommon.tool_data import merge_tool_with_defaults
 import simplejson as json
 import sys
 try:
@@ -581,8 +583,7 @@ class CutOut(AppTool):
                     self.app.ui.plot_tab_area.removeTab(idx)
             self.app.inform.emit('[ERROR_NOTCL] %s' % _("Selected tool can't be used here. Pick another."))
             return
-        tool_from_db = deepcopy(self.default_data)
-        tool_from_db.update(tool)
+        tool_from_db = merge_tool_with_defaults(self.default_data, tool)
 
         tool_from_db['data']["tools_cutout_tooldia"] = deepcopy(tool["tooldia"])
         tool_from_db['data']["tools_cutout_z"] = deepcopy(tool_from_db['data']["tools_mill_cutz"])

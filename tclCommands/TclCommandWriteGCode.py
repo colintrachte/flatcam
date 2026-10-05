@@ -65,8 +65,8 @@ class TclCommandWriteGCode(TclCommandSignaled):
         obj_name = args['name']
         filename = args['filename']
 
-        preamble = args['preamble'] if 'preamble' in args else ''
-        postamble = args['postamble'] if 'postamble' in args else ''
+        preamble = args['preamble'] if 'preamble' in args else None
+        postamble = args['postamble'] if 'postamble' in args else None
 
         if 'muted' in args:
             try:
@@ -103,7 +103,9 @@ class TclCommandWriteGCode(TclCommandSignaled):
                 return "fail"
 
         try:
-            obj.export_gcode(str(filename), str(preamble), str(postamble), from_tcl=True)
+            preamble_value = None if preamble is None else str(preamble)
+            postamble_value = None if postamble is None else str(postamble)
+            obj.export_gcode(str(filename), preamble_value, postamble_value, from_tcl=True)
         except Exception as e:
             if muted is False:
                 return "Operation failed: %s" % str(e)

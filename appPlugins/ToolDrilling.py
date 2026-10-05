@@ -21,6 +21,7 @@ import simplejson as json
 import sys
 import platform
 import re
+import math
 
 from shapely import LineString
 
@@ -701,20 +702,23 @@ class ToolDrilling(AppTool, Excellon):
             new_tools = {
                 k: v for k, v in sorted(self.excellon_tools.items(), key=lambda it: it[1]['tooldia'], reverse=False)
             }
+            self.excellon_tools = {}
             for idx, v in enumerate(new_tools.values(), start=1):
                 self.excellon_tools[idx] = v
         elif order == 2:  # 'rev'
             new_tools = {
                 k: v for k, v in sorted(self.excellon_tools.items(), key=lambda it: it[1]['tooldia'], reverse=True)
             }
+            self.excellon_tools = {}
             for idx, v in enumerate(new_tools.values(), start=1):
                 self.excellon_tools[idx] = v
         else:
-            try:
-                self.excellon_tools = self.excellon_obj.tools
-            except AttributeError:
-                # when no object was loaded yet
-                pass
+            if not self.excellon_tools:
+                try:
+                    self.excellon_tools = self.excellon_obj.tools
+                except AttributeError:
+                    # when no object was loaded yet
+                    pass
 
         if self.excellon_obj and self.excellon_tools:
             self.ui.exc_param_frame.setDisabled(False)
@@ -1245,7 +1249,33 @@ class ToolDrilling(AppTool, Excellon):
                     self.blockSignals(False)
                     return
 
-            self.excellon_tools = new_tools_dict
+            # Merge tools that resolve to the same tool diameter
+            merged_tools = {}
+            for orig_tool, tool_val in new_tools_dict.items():
+                tdia = tool_val['tooldia']
+                target_key = None
+                for m_key, m_val in merged_tools.items():
+                    if m_val['tooldia'] == tdia:
+                        target_key = m_key
+                        break
+
+                if target_key is not None:
+                    # Merge drills, slots, and solid_geometry
+                    if 'drills' in tool_val:
+                        merged_tools[target_key].setdefault('drills', []).extend(tool_val['drills'])
+                    if 'slots' in tool_val:
+                        merged_tools[target_key].setdefault('slots', []).extend(tool_val['slots'])
+                    if 'solid_geometry' in tool_val:
+                        merged_tools[target_key].setdefault('solid_geometry', []).extend(tool_val['solid_geometry'])
+                else:
+                    merged_tools[orig_tool] = tool_val
+
+            # Renumber sequentially
+            renumbered_tools = {}
+            for new_id, (old_id, t_dict) in enumerate(merged_tools.items(), start=1):
+                renumbered_tools[new_id] = t_dict
+
+            self.excellon_tools = renumbered_tools
             self.build_tool_ui()
 
     def on_toggle_all_rows(self):
@@ -1868,16 +1898,17 @@ class ToolDrilling(AppTool, Excellon):
                 drills_list.append(stop_pt)
             return drills_list
 
-        ii = 0
-        while True:
-            ii += 1
-            target = overlap * ii
-            if target >= slot_line.length:
-                break
-            new_pt = slot_line.interpolate(target)
+        length = slot_line.length
+        nr_steps = math.ceil(length / overlap)
+        if nr_steps < 1:
+            nr_steps = 1
+        step = length / nr_steps
+
+        for ii in range(1, nr_steps):
+            new_pt = slot_line.interpolate(ii * step)
             drills_list.append(new_pt)
 
-        if add_last_pt and stop_pt.distance(drills_list[-1]) >= overlap / 10:
+        if add_last_pt and stop_pt.distance(drills_list[-1]) >= 1e-7:
             drills_list.append(stop_pt)
         return drills_list
 

@@ -1823,7 +1823,7 @@ class ToolIsolation(AppTool, Gerber):
 
                 tool_dia = tools_storage[tool]['tooldia']
                 for i in range(passes):
-                    iso_offset = tool_dia * ((2 * i + 1) / 2.0000001) - (i * overlap * tool_dia)
+                    iso_offset = tool_dia * ((2 * i + 1) / 2.0) - (i * overlap * tool_dia)
                     if negative_dia:
                         iso_offset = -iso_offset
 
@@ -1864,7 +1864,7 @@ class ToolIsolation(AppTool, Gerber):
                         for nr_pass in range(i, use_extra_passes + i):
                             pad_pass_geo = []
                             for geo in extra_geo:
-                                iso_offset = tool_dia * ((2 * nr_pass + 1) / 2.0000001) - (
+                                iso_offset = tool_dia * ((2 * nr_pass + 1) / 2.0) - (
                                         nr_pass * overlap * tool_dia)
                                 if negative_dia:
                                     iso_offset = -iso_offset
@@ -2249,7 +2249,7 @@ class ToolIsolation(AppTool, Gerber):
 
             solid_geo = []
             for nr_pass in range(passes):
-                iso_offset = tool_dia * ((2 * nr_pass + 1) / 2.0000001) - (nr_pass * overlap * tool_dia)
+                iso_offset = tool_dia * ((2 * nr_pass + 1) / 2.0) - (nr_pass * overlap * tool_dia)
                 if negative_dia:
                     iso_offset = -iso_offset
 
@@ -2282,7 +2282,7 @@ class ToolIsolation(AppTool, Gerber):
                 for nr_pass in range(passes, extra_passes + passes):
                     pad_pass_geo = []
                     for geo in extra_geo:
-                        iso_offset = tool_dia * ((2 * nr_pass + 1) / 2.0000001) - (nr_pass * overlap * tool_dia)
+                        iso_offset = tool_dia * ((2 * nr_pass + 1) / 2.0) - (nr_pass * overlap * tool_dia)
                         if negative_dia:
                             iso_offset = -iso_offset
                         pad_pass_geo.append(geo.buffer(iso_offset, int(self.app.options["gerber_circle_steps"])))

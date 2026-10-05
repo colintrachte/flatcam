@@ -2,8 +2,8 @@
 from PyQt6 import QtCore, QtGui
 from PyQt6.QtCore import QSettings
 
-from appGUI.GUIElements import FCDoubleSpinner, FCCheckBox, FCComboBox, RadioSet, OptionalInputSection, FCSpinner, \
-    FCColorEntry, FCLabel, GLay, FCFrame
+from appGUI.GUIElements import FCDoubleSpinner, FCCheckBox, FCComboBox, FCComboBox2, RadioSet, OptionalInputSection, \
+    FCSpinner, FCColorEntry, FCLabel, GLay, FCFrame
 from appGUI.preferences.OptionsGroupUI import OptionsGroupUI
 
 import gettext
@@ -445,6 +445,21 @@ class GeneralAPPSetGroupUI(OptionsGroupUI):
 
         par_grid.addWidget(self.open_style_cb, 4, 0, 1, 2)
 
+        self.project_options_label = FCLabel('%s:' % _('Project settings'))
+        self.project_options_label.setToolTip(
+            _("Choose which working settings to use when opening a FlatCAM project.\n"
+              "Project settings restores the units and tool defaults saved with the project.\n"
+              "Global settings keeps the current application preferences.")
+        )
+        self.project_options_combo = FCComboBox2()
+        self.project_options_combo.addItems([
+            _('Use project settings'),
+            _('Keep global settings'),
+            _('Ask every time')
+        ])
+        par_grid.addWidget(self.project_options_label, 6, 0)
+        par_grid.addWidget(self.project_options_combo, 6, 1)
+
         # Enable/Disable ToolTips globally
         self.toggle_tooltips_cb = FCCheckBox(label=_('Enable ToolTips'))
         self.toggle_tooltips_cb.setToolTip(
@@ -452,7 +467,13 @@ class GeneralAPPSetGroupUI(OptionsGroupUI):
               "when hovering with mouse over items throughout the App.")
         )
 
-        par_grid.addWidget(self.toggle_tooltips_cb, 6, 0, 1, 2)
+        par_grid.addWidget(self.toggle_tooltips_cb, 8, 0, 1, 2)
+
+        self.toolbar_text_cb = FCCheckBox(label=_('Show labels on toolbar buttons'))
+        self.toolbar_text_cb.setToolTip(
+            _("Use the same icon-and-label style for every application toolbar.")
+        )
+        par_grid.addWidget(self.toolbar_text_cb, 10, 0, 1, 2)
 
         # Bookmarks Limit in the Help Menu
         self.bm_limit_spinner = FCSpinner()
@@ -464,8 +485,8 @@ class GeneralAPPSetGroupUI(OptionsGroupUI):
               "but the menu will hold only so much.")
         )
 
-        par_grid.addWidget(self.bm_limit_label, 8, 0)
-        par_grid.addWidget(self.bm_limit_spinner, 8, 1)
+        par_grid.addWidget(self.bm_limit_label, 12, 0)
+        par_grid.addWidget(self.bm_limit_spinner, 12, 1)
 
         # Activity monitor icon
         self.activity_label = FCLabel('%s:' % _("Activity Icon"))
@@ -475,8 +496,8 @@ class GeneralAPPSetGroupUI(OptionsGroupUI):
         self.activity_combo = FCComboBox()
         self.activity_combo.addItems(['Ball black', 'Ball green', 'Arrow green', 'Spinner green', 'Eclipse green'])
 
-        par_grid.addWidget(self.activity_label, 10, 0)
-        par_grid.addWidget(self.activity_combo, 10, 1)
+        par_grid.addWidget(self.activity_label, 14, 0)
+        par_grid.addWidget(self.activity_combo, 14, 1)
 
         GLay.set_common_column_size(
             [grids_grid, m_grid, par_grid, wk_grid, fnt_grid, ax_grid], 0

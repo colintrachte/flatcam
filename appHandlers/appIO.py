@@ -2054,9 +2054,8 @@ class appIO(QtCore.QObject):
                 return "fail"
 
             if gerber_obj.is_empty():
-                app_obj.inform.emit('[ERROR_NOTCL] %s' %
-                                    _("Object is not Gerber file or empty. Aborting object creation."))
-                return "fail"
+                app_obj.inform.emit('[WARNING_NOTCL] %s' %
+                                    _("Gerber file is valid but contains no drawable geometry."))
 
             if parse_ret_val:
                 return parse_ret_val
@@ -2573,7 +2572,12 @@ class appIO(QtCore.QObject):
         else:
             self.on_file_new_project()
 
-        if not run_from_arg or not cli or from_tcl is False:
+        project_options_policy = self.app.defaults.get('global_project_options', 0)
+        interactive_open = not run_from_arg and not cli and not from_tcl
+
+        if project_options_policy == 0:
+            self.app.options.update(proj_dict['options'])
+        elif project_options_policy == 2 and interactive_open:
             msgbox = FCMessageBox(parent=self.app.ui)
             title = _("Import Settings")
             txt = _(
@@ -2599,15 +2603,9 @@ class appIO(QtCore.QObject):
             response = msgbox.clickedButton()
 
             if response == bt_yes:
-                # self.app.defaults.update(self.app.options)
-                # self.app.preferencesUiManager.save_defaults()
-                # Project options
                 self.app.options.update(proj_dict['options'])
-            if response == bt_no:
-                pass
-        else:
-            # Load by default new options when not using GUI
-            # Project options
+        elif project_options_policy == 2:
+            # Non-interactive callers cannot answer a dialog, so retain the historical behavior.
             self.app.options.update(proj_dict['options'])
 
         self.app.project_filename = filename

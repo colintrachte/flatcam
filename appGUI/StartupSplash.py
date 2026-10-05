@@ -2,7 +2,7 @@ import os
 import time
 from typing import Optional
 
-from PyQt6 import QtCore, QtGui, QtWidgets
+from appGUI.qt import QtCore, QtGui, QtWidgets
 
 from appCommon.StartupDiagnostics import StartupDiagnostic, StartupWarning
 
