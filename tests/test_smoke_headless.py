@@ -22,17 +22,6 @@ def _make_facade(extra: dict = None) -> AppContextFacade:
     return AppContextFacade(ctx)
 
 
-def _make_gerber(facade: AppContextFacade = None):
-    """Instantiate a Gerber object headless, bypassing the Qt MRO setup."""
-    from appParsers.ParseGerber import Gerber
-    if facade is None:
-        facade = _make_facade()
-    gerber = Gerber.__new__(Gerber)
-    gerber.app = facade
-    gerber.__init__()
-    return gerber
-
-
 def _make_excellon(facade: AppContextFacade = None):
     """Instantiate an Excellon object headless."""
     from appParsers.ParseExcellon import Excellon
@@ -134,14 +123,14 @@ def test_facade_plotcanvas_noop():
 # ---------------------------------------------------------------------------
 
 def test_gerber_instantiates_headless():
-    gerber = _make_gerber()
+    gerber = _make_facade().make_gerber()
     assert gerber is not None
     assert gerber.solid_geometry is not None
 
 
 def test_gerber_steps_per_circle_from_config():
     facade = _make_facade({"gerber_circle_steps": 32})
-    gerber = _make_gerber(facade)
+    gerber = facade.make_gerber()
     assert gerber.steps_per_circle == 32
 
 
@@ -155,7 +144,7 @@ def test_gerber_steps_per_circle_explicit():
 
 
 def test_gerber_default_units_from_config():
-    gerber = _make_gerber()
+    gerber = _make_facade().make_gerber()
     # gerber_def_units default is 'MM'
     assert gerber.units == "MM"
 
@@ -165,7 +154,7 @@ def test_gerber_default_units_from_config():
 # ---------------------------------------------------------------------------
 
 def test_isolation_geometry_returns_geometry():
-    gerber = _make_gerber()
+    gerber = _make_facade().make_gerber()
     gerber.solid_geometry = box(0, 0, 10, 10)
     result = gerber.isolation_geometry(offset=0.1, passes=0)
     assert result is not None
@@ -173,7 +162,7 @@ def test_isolation_geometry_returns_geometry():
 
 
 def test_isolation_geometry_expands_shape():
-    gerber = _make_gerber()
+    gerber = _make_facade().make_gerber()
     source = box(0, 0, 10, 10)
     gerber.solid_geometry = source
     result = gerber.isolation_geometry(offset=0.5, passes=0)
@@ -187,7 +176,7 @@ def test_isolation_geometry_expands_shape():
 
 
 def test_isolation_geometry_not_cancelled():
-    gerber = _make_gerber()
+    gerber = _make_facade().make_gerber()
     gerber.solid_geometry = box(0, 0, 5, 5)
     result = gerber.isolation_geometry(offset=0.1, passes=0)
     assert result != "fail"
@@ -200,7 +189,7 @@ def test_isolation_geometry_cancel_raises():
     flag = threading.Event()
     ctx = HeadlessAdapter(cancel=flag, config=dict(HEADLESS_DEFAULTS))
     facade = AppContextFacade(ctx)
-    gerber = _make_gerber(facade)
+    gerber = facade.make_gerber()
     gerber.solid_geometry = box(0, 0, 10, 10)
     flag.set()  # cancel before the call
     with pytest.raises(GracefulException):
@@ -208,7 +197,7 @@ def test_isolation_geometry_cancel_raises():
 
 
 def test_isolation_geometry_zero_offset():
-    gerber = _make_gerber()
+    gerber = _make_facade().make_gerber()
     source = box(0, 0, 10, 10)
     gerber.solid_geometry = source
     # offset=0 returns the geometry unchanged
@@ -217,7 +206,7 @@ def test_isolation_geometry_zero_offset():
 
 
 def test_isolation_exteriors_only():
-    gerber = _make_gerber()
+    gerber = _make_facade().make_gerber()
     gerber.solid_geometry = box(0, 0, 10, 10)
     result = gerber.isolation_geometry(offset=0.1, iso_type=0, passes=0)
     assert result is not None

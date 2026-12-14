@@ -19,8 +19,6 @@ def handle_import_gerber(
     Input:  req.inputs[0] = Document ID whose source_path points to a .gbr file.
     Output: GEOMETRY artifact with data = {solid_geometry, units, tools}.
     """
-    from appParsers.ParseGerber import Gerber  # deferred: carries a PyQt6 import
-
     if not req.inputs:
         return OperationResult(status="error", error="import_gerber requires one input (document id)")
 
@@ -36,11 +34,7 @@ def handle_import_gerber(
             error=f"Gerber file not found: {file_path!r}",
         )
 
-    facade = AppContextFacade(ctx)
-
-    gerber = Gerber.__new__(Gerber)
-    gerber.app = facade
-    gerber.__init__()
+    gerber = AppContextFacade(ctx).make_gerber()
     outcome = gerber.parse_file(file_path)
     # A valid empty layer also returns None. Partially parsed copper and X2
     # drills requiring desktop conversion cannot feed downstream geometry jobs.

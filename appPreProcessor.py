@@ -7,17 +7,18 @@
 # ##########################################################
 
 import importlib.util
-import os
-import sys
-import types
-from abc import ABCMeta, abstractmethod
-
-# module-root dictionary of preprocessors
-
 import logging
+import sys
+from abc import ABCMeta, abstractmethod
+from contextvars import ContextVar
+from pathlib import Path
 
 log = logging.getLogger('base')
+# Keep direct legacy imports registered in the module-root dictionary.
+# Discovery scopes registration to each file so simultaneous loads cannot
+# overwrite each other or retain classes from a module that failed to import.
 preprocessors = {}
+_registration = ContextVar("preprocessor_registration", default=preprocessors)
 
 
 class ABCPreProcRegister(ABCMeta):
@@ -25,9 +26,10 @@ class ABCPreProcRegister(ABCMeta):
     def __new__(cls, clsname, bases, attrs):
         newclass = super(ABCPreProcRegister, cls).__new__(cls, clsname, bases, attrs)
         if object not in bases:
-            if newclass.__name__ in preprocessors:
+            registry = _registration.get()
+            if newclass.__name__ in registry:
                 log.warning('Preprocessor %s has been overridden' % newclass.__name__)
-            preprocessors[newclass.__name__] = newclass()  # here is your register function
+            registry[newclass.__name__] = newclass()  # here is your register function
         return newclass
 
 
@@ -147,27 +149,57 @@ class AppPreProcTools(object, metaclass=ABCPreProcRegister):
         pass
 
 
-def load_preprocessors(app, include_user=True):
-    base_dir = os.path.dirname(sys.executable) if getattr(sys, 'frozen', False) else os.path.dirname(os.path.abspath(__file__))
-    preprocessors_path_search = [
-        os.path.join(base_dir, 'preprocessors', '*.py'),
-        os.path.join('preprocessors', '*.py')
-    ]
-    if include_user:
-        preprocessors_path_search.insert(0, os.path.join(app.data_path, 'preprocessors', '*.py'))
-    import glob
-    for path_search in preprocessors_path_search:
-        for file in glob.glob(path_search):
+def bundled_preprocessors_dir():
+    entry = sys.executable if getattr(sys, "frozen", False) else __file__
+    return Path(entry).resolve().parent / "preprocessors"
+
+
+def discover_preprocessors(directories, *, on_error=None):
+    """Load each resolved file once, with later directories winning name conflicts."""
+    found = {}
+    seen = set()
+    for directory in directories:
+        for path in sorted(Path(directory).glob("*.py")):
+            registered = {}
+            token = _registration.set(registered)
             try:
-                spec = importlib.util.spec_from_file_location('FlatCAMPostProcessor', file)
-                mod = types.ModuleType('FlatCAMPostProcessor')
-                spec.loader.exec_module(mod)
-            except Exception as e:
-                app.log.error(str(e))
-                if hasattr(app, 'report_startup_warning'):
-                    app.report_startup_warning(
-                        title='Preprocessor could not be loaded: %s' % os.path.basename(file),
-                        detail=str(e),
-                        suggestion='Review or replace the named preprocessor. Core startup can continue.'
-                    )
-    return preprocessors
+                path = path.resolve()
+                if path in seen or not path.is_file():
+                    continue
+                seen.add(path)
+                spec = importlib.util.spec_from_file_location("FlatCAMPostProcessor", path)
+                module = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(module)
+            except Exception as exc:
+                if on_error is None:
+                    raise
+                on_error(path, exc)
+            else:
+                for name, instance in registered.items():
+                    # Imported base classes have their own source files. Do not
+                    # expose them depending on the state of Python's import cache.
+                    if type(instance).__module__ != spec.name:
+                        continue
+                    if name in found:
+                        log.warning("Preprocessor %s has been overridden by %s", name, path)
+                    found[name] = instance
+            finally:
+                _registration.reset(token)
+    return found
+
+
+def load_preprocessors(app, include_user=True):
+    directories = [bundled_preprocessors_dir()]
+    if include_user:
+        directories.insert(0, Path(app.data_path) / "preprocessors")
+
+    def report_error(path, exc):
+        app.log.error("Could not load %s: %s", path, exc)
+        if hasattr(app, "report_startup_warning"):
+            app.report_startup_warning(
+                title="Preprocessor could not be loaded: %s" % path.name,
+                detail=str(exc),
+                suggestion="Review or replace the named preprocessor. Core startup can continue."
+            )
+
+    return discover_preprocessors(directories, on_error=report_error)

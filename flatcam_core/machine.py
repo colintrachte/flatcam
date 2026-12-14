@@ -25,10 +25,6 @@ Relationship to existing code
 """
 from __future__ import annotations
 
-import glob
-import importlib.util
-import os
-import types
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
@@ -363,13 +359,6 @@ class PreProcAdapter(MachineBackend):
 # load_preprocessors / load_machine_registry — headless entry points
 # ---------------------------------------------------------------------------
 
-def _default_preprocessors_dir() -> str:
-    return os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-        "preprocessors",
-    )
-
-
 def load_preprocessors(
     preprocessors_dir: Optional[str] = None,
 ) -> Dict[str, Any]:
@@ -383,15 +372,9 @@ def load_preprocessors(
     Importing appPreProcessor here (not at module top) keeps flatcam_core
     importable without appPreProcessor on sys.path.
     """
-    from appPreProcessor import preprocessors as _pp_dict  # type: ignore[import]
+    from appPreProcessor import bundled_preprocessors_dir, discover_preprocessors
 
-    pp_dir = preprocessors_dir or _default_preprocessors_dir()
-    for fpath in sorted(glob.glob(os.path.join(pp_dir, "*.py"))):
-        spec = importlib.util.spec_from_file_location("FlatCAMPostProcessor", fpath)
-        mod = types.ModuleType("FlatCAMPostProcessor")
-        spec.loader.exec_module(mod)
-
-    return _pp_dict  # type: ignore[return-value]
+    return discover_preprocessors([preprocessors_dir or bundled_preprocessors_dir()])
 
 
 def load_machine_registry(

@@ -8,6 +8,7 @@ Verifies three properties:
 4. MachineRegistry   — safe for concurrent reads after startup.
 """
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from typing import Optional
 
 import pytest
@@ -20,7 +21,7 @@ from flatcam_core.machine import MachineBackend, MachineRegistry, ToolpathParams
 
 
 # ---------------------------------------------------------------------------
-# Helpers (mirror smoke-test helpers so this file is self-contained)
+# Helpers for concurrent contexts and per-job cancellation
 # ---------------------------------------------------------------------------
 
 def _make_ctx(
@@ -38,16 +39,6 @@ def _make_facade(
     cancel: Optional[threading.Event] = None,
 ) -> AppContextFacade:
     return AppContextFacade(_make_ctx(extra=extra, cancel=cancel))
-
-
-def _make_gerber(facade: AppContextFacade = None):
-    from appParsers.ParseGerber import Gerber
-    if facade is None:
-        facade = _make_facade()
-    gerber = Gerber.__new__(Gerber)
-    gerber.app = facade
-    gerber.__init__()
-    return gerber
 
 
 class _EchoBackend(MachineBackend):
@@ -94,7 +85,7 @@ def test_cancel_does_not_bleed_to_fresh_adapter():
 
     flag = threading.Event()
     facade = _make_facade(cancel=flag)
-    gerber = _make_gerber(facade)
+    gerber = facade.make_gerber()
     gerber.solid_geometry = box(0, 0, 5, 5)
     flag.set()
     with pytest.raises(GracefulException):
@@ -102,7 +93,7 @@ def test_cancel_does_not_bleed_to_fresh_adapter():
 
     # Completely new adapter — unaffected by the cancelled one above
     fresh_facade = _make_facade()
-    fresh_gerber = _make_gerber(fresh_facade)
+    fresh_gerber = fresh_facade.make_gerber()
     fresh_gerber.solid_geometry = box(0, 0, 5, 5)
     result = fresh_gerber.isolation_geometry(offset=0.1, passes=0)
     assert result is not None and result != "fail"
@@ -123,8 +114,8 @@ def test_concurrent_cancel_isolation():
     facade_a = _make_facade(cancel=flag_a)
     facade_b = _make_facade()  # own fresh Event, not cancelled
 
-    gerber_a = _make_gerber(facade_a)
-    gerber_b = _make_gerber(facade_b)
+    gerber_a = facade_a.make_gerber()
+    gerber_b = facade_b.make_gerber()
     source = box(0, 0, 10, 10)
     gerber_a.solid_geometry = source
     gerber_b.solid_geometry = source
@@ -208,7 +199,7 @@ def test_concurrent_gerber_instances_have_independent_steps():
         facade = _make_facade({"gerber_circle_steps": steps})
         barrier.wait()
         try:
-            gerber = _make_gerber(facade)
+            gerber = facade.make_gerber()
             steps_seen[key] = gerber.steps_per_circle
         except Exception as e:
             errors.append(e)
@@ -256,7 +247,7 @@ def test_concurrent_isolation_produces_identical_results():
 
     def run_isolation(key):
         facade = _make_facade()
-        gerber = _make_gerber(facade)
+        gerber = facade.make_gerber()
         gerber.solid_geometry = source
         barrier.wait()
         try:
@@ -287,7 +278,7 @@ def test_three_concurrent_isolation_jobs_all_complete():
 
     def run(idx):
         facade = _make_facade()
-        gerber = _make_gerber(facade)
+        gerber = facade.make_gerber()
         gerber.solid_geometry = source
         barrier.wait()
         try:
@@ -307,6 +298,21 @@ def test_three_concurrent_isolation_jobs_all_complete():
 # ---------------------------------------------------------------------------
 # MachineRegistry thread-safety
 # ---------------------------------------------------------------------------
+
+def test_parallel_profile_loads_keep_separate_registrations(tmp_path):
+    from flatcam_core import load_preprocessors
+
+    folders = [tmp_path / name for name in ("First", "Second")]
+    for folder in folders:
+        folder.mkdir()
+        (folder / "profile.py").write_text(
+            f"from preprocessors.default import default\nclass {folder.name}(default): pass\n"
+        )
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, second = pool.map(load_preprocessors, folders)
+    assert set(first) == {"First"}
+    assert set(second) == {"Second"}
+
 
 def test_machine_registry_reads_are_thread_safe():
     """20 threads reading from a populated MachineRegistry cause no errors."""

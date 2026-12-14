@@ -76,6 +76,46 @@ def test_desktop_safe_mode_loads_bundled_preprocessors(ctx):
     assert "default" in load_desktop(ctx, include_user=False)
 
 
+def test_profile_loads_are_independent(tmp_path):
+    first = load_preprocessors()
+    original = first["default"]
+    assert load_preprocessors(tmp_path) == {}
+    assert load_preprocessors()["default"] is not original
+    assert first["default"] is original
+
+
+def test_desktop_discovery_deduplicates_and_skips_failed_modules(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    import appPreProcessor as profiles
+
+    folder = tmp_path / "preprocessors"
+    folder.mkdir()
+    monkeypatch.setattr(profiles, "bundled_preprocessors_dir", lambda: folder)
+    plugin = "from preprocessors.default import default\nclass Custom(default): pass\n"
+    (folder / "bad.py").write_text(plugin + "raise ValueError('broken plugin')\n")
+    app = Mock(data_path=tmp_path)
+    assert profiles.load_preprocessors(app) == {}
+    app.report_startup_warning.assert_called_once()
+    with pytest.raises(ValueError, match="broken plugin"):
+        load_preprocessors(folder)
+
+
+def test_safe_mode_excludes_user_and_working_directory(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    import appPreProcessor as profiles
+
+    folder = tmp_path / "preprocessors"
+    folder.mkdir()
+    (folder / "custom.py").write_text("from preprocessors.default import default\nclass Custom(default): pass\n")
+    monkeypatch.chdir(tmp_path)
+    app = Mock(data_path=tmp_path)
+    assert "Custom" in profiles.load_preprocessors(app)
+    assert "Custom" not in profiles.load_preprocessors(app, include_user=False)
+    assert "Custom" not in load_preprocessors()
+
+
 def test_load_preprocessors_returns_dict():
     pp = load_preprocessors()
     assert isinstance(pp, dict)

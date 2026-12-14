@@ -24,8 +24,6 @@ def handle_isolation(
     Input:  req.inputs[0] = GEOMETRY artifact ID (from import_gerber)
     Output: TOOLPATH artifact with data = {solid_geometry: list, tool_dia: float}
     """
-    from appParsers.ParseGerber import Gerber  # deferred: carries a PyQt6 import
-
     if not req.inputs:
         return OperationResult(status="error", error="isolation requires one input (geometry artifact id)")
 
@@ -44,11 +42,7 @@ def handle_isolation(
     iso_type = int(req.parameters.get("iso_type", 2))
     corner = req.parameters.get("corner", None)
 
-    facade = AppContextFacade(ctx)
-
-    gerber = Gerber.__new__(Gerber)
-    gerber.app = facade
-    gerber.__init__()
+    gerber = AppContextFacade(ctx).make_gerber()
     gerber.solid_geometry = solid_geo
 
     all_rings = []

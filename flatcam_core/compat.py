@@ -23,7 +23,6 @@ Usage::
 from __future__ import annotations
 
 import logging
-from collections import ChainMap
 from types import MappingProxyType
 from typing import Any, Dict, Mapping, Optional
 
@@ -184,11 +183,20 @@ class AppContextFacade:
         self._ctx = ctx
         self._signal = _SignalProxy(ctx)
         self._proc = _ProcContainer(ctx)
-        # ChainMap: caller's ctx.config wins, then any extra, then built-in defaults.
+        # Precedence: caller's ctx.config wins, then any extra, then built-in defaults.
         extra = extra_config or {}
         self._options: Mapping[str, Any] = MappingProxyType(
             {**HEADLESS_DEFAULTS, **extra, **dict(ctx.config)}
         )
+
+    def make_gerber(self):
+        """Bind the facade before parser initialization, bypassing the desktop Qt MRO."""
+        from appParsers.ParseGerber import Gerber  # deferred: carries a PyQt6 import
+
+        gerber = Gerber.__new__(Gerber)
+        gerber.app = self
+        gerber.__init__()
+        return gerber
 
     # --- logging ---
 
