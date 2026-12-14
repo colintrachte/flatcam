@@ -1,5 +1,10 @@
 #!/bin/bash
+set -e
 
-script_path=$(readlink -f $0)
-python_script_path=$(dirname $script_path)/../../
-python3 $python_script_path/FlatCAM.py $*
+script_path=$(readlink -f -- "$0")
+root=$(readlink -f -- "$(dirname -- "$script_path")/../..")
+python="$root/.venv/bin/python"
+if [[ ! -x "$python" ]]; then
+    python=python3
+fi
+exec "$python" "$root/flatcam.py" "$@"

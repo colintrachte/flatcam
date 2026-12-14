@@ -67,7 +67,7 @@ The setup script will:
 1. Create `.venv/` with Python 3.12 (or 3.11 if 3.12 is not found)
 2. Install all packages from `requirements.txt`
 3. Install Rasterio with its compatible bundled GDAL runtime
-4. Verify 8 key imports and report any failures
+4. Verify key imports and report any failures
 5. Write `run_flatcam.bat` for terminal/debug use
 6. Create `FlatCAM.lnk`, a console-free shortcut with the FlatCAM icon
 
@@ -94,8 +94,11 @@ environment manually:
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-Source-checkout launches also run this repair automatically when a required
-startup package is missing or `requirements.txt` has changed.
+In a source virtual environment the launcher repairs missing desktop imports.
+It also checks for changed requirements when setup has recorded a fingerprint.
+An environment without a marker can start with its existing imports. Missing
+HTTP service or optional optimization packages alone do not trigger repair.
+Use the command above to refresh all dependencies explicitly.
 
 ### Subsequent runs
 
@@ -116,26 +119,19 @@ Start-Process .\FlatCAM.lnk # console-free GUI launch
 git clone https://github.com/colintrachte/flatcam.git
 cd flatcam
 
-# Install system packages (PyQt6, GDAL, etc.)
-chmod +x setup_ubuntu.sh
-sudo ./setup_ubuntu.sh
-
-# Run
-python3 flatcam.py
+# Run as your normal user. Only apt uses sudo.
+sh ./setup_ubuntu.sh
+.venv/bin/python flatcam.py
 ```
 
-Or using Make:
+The setup script installs system libraries and creates a local virtual
+environment from the same `requirements.txt` used on Windows. Run
+`make install_dependencies` for the equivalent setup through Make.
 
-```bash
-# Install system packages
-sudo make install_dependencies
-
-# Install for current user only
-make install
-
-# System-wide
-sudo make install
-```
+For a desktop entry, run `make install` as your normal user. It points to this
+checkout and uses its virtual environment. For a system-wide installation,
+`sudo make install` copies runtime files to `/usr/share/flatcam-beta`, installs
+a separate virtual environment there and links the launcher in `/usr/local/bin`.
 
 **Arch / Artix:**
 
@@ -253,7 +249,8 @@ flatcam/
 
 | Feature | Requires | Notes |
 |---|---|---|
-| Image Import (raster → PCB) | rasterio (bundled GDAL runtime), svgtrace | Rasterio is installed by setup/startup |
+| Image Import (raster → PCB) | rasterio (bundled GDAL runtime) | Installed by setup/startup |
+| Image tracing | svgtrace, pyppeteer, Chromium | Loaded only when tracing is selected |
 | PDF Import | pikepdf | Installed by default |
 | QR Code generation | qrcode | Installed by default |
 | Path optimisation (TSP) | ortools | Installed by default; optional |

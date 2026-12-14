@@ -1,54 +1,51 @@
-
 # Install on Ubuntu(-like) systems
+.PHONY: install_dependencies install remove
 
-# Install dependencies system-wide (including python modules)
+# Install system dependencies with apt and Python modules in the checkout venv.
 install_dependencies:
-	sudo -H ./setup_ubuntu.sh
+	sh ./setup_ubuntu.sh
 
-USER_ID = $(shell id -u)
+USER_ID ?= $(shell id -u)
+ASSET_PATH := assets/linux
+INSTALL_PATH := /usr/share/flatcam-beta
 
-LOCAL_PATH = $(shell pwd)
-LOCAL_APPS_PATH = ~/.local/share/applications
-ASSEST_PATH = assets/linux
-
-INSTALL_PATH = /usr/share/flatcam-beta
-APPS_PATH = /usr/share/applications
-
-MIN_PY3_MINOR_VERSION := 8
-# required version
-MIN_PY3_MINOR_VERSION := $(shell python3 -c 'import sys; print($(MIN_PY3_MINOR_VERSION))')
-
-# current version minimized to required (to allow ifneq test)
-PY3_MIN_MINOR_VERSION := $(shell python3 -c 'import sys; print(min($(MIN_PY3_MINOR_VERSION),sys.version_info.minor))')
-
-ifneq ($(MIN_PY3_MINOR_VERSION), $(PY3_MIN_MINOR_VERSION))
-    $(info Current python version is 3.$(PY3_MIN_MINOR_VERSION))
-    $(error You must have at least 3.$(MIN_PY3_MINOR_VERSION) installed)
-endif
-
-install:
-ifeq ($(USER_ID), 0)
-	@ echo "Installing it system-wide"
-	cp -rf $(LOCAL_PATH) $(INSTALL_PATH)
-	@ sed -i "s|python_script_path=.*|python_script_path=$(INSTALL_PATH)|g" $(INSTALL_PATH)/assets/linux/flatcam-beta
-	ln -sf $(INSTALL_PATH)/assets/linux/flatcam-beta /usr/local/bin
-	cp -f $(ASSEST_PATH)/flatcam-beta.desktop $(APPS_PATH)
-	@ sed -i "s|Exec=.*|Exec=$(INSTALL_PATH)/$(ASSEST_PATH)/flatcam-beta|g" $(APPS_PATH)/flatcam-beta.desktop
-	@ sed -i "s|Icon=.*|Icon=$(INSTALL_PATH)/$(ASSEST_PATH)/icon.png|g" $(APPS_PATH)/flatcam-beta.desktop
+ifeq ($(USER_ID),0)
+APP_ROOT := $(INSTALL_PATH)
+APPS_PATH := /usr/share/applications
 else
-	@ echo "Installing locally for $(USER) only"
-	cp -f $(ASSEST_PATH)/flatcam-beta.desktop $(LOCAL_APPS_PATH)
-	@ sed -i "s|Exec=.*|Exec=$(LOCAL_PATH)/$(ASSEST_PATH)/flatcam-beta|g" $(LOCAL_APPS_PATH)/flatcam-beta.desktop
-	@ sed -i "s|Icon=.*|Icon=$(LOCAL_PATH)/$(ASSEST_PATH)/icon.png|g" $(LOCAL_APPS_PATH)/flatcam-beta.desktop
+APP_ROOT := $(CURDIR)
+APPS_PATH := $(or $(XDG_DATA_HOME),$(HOME)/.local/share)/applications
 endif
+
+# Check the required Python version only for installation. Removing a launcher
+# must still work if the original interpreter has been removed.
+install:
+	@python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else "Python 3.11 or newer is required")'
+ifeq ($(USER_ID),0)
+	@echo "Installing it system-wide"
+	install -d "$(INSTALL_PATH)" /usr/local/bin
+	# Copy runtime sources only. A checkout venv is not relocatable.
+	cp -R *.py appCommon appEditors appGUI appHandlers appObjects appParsers appPlugins \
+		assets descartes flatcam_core flatcam_service libs locale preprocessors tclCommands \
+		requirements.txt LICENSE "$(INSTALL_PATH)/"
+	python3 -m venv "$(INSTALL_PATH)/.venv"
+	"$(INSTALL_PATH)/.venv/bin/python" -m pip install -r "$(INSTALL_PATH)/requirements.txt"
+	ln -sf "$(INSTALL_PATH)/$(ASSET_PATH)/flatcam-beta" /usr/local/bin/flatcam-beta
+else
+	@echo "Installing locally for $(USER) only"
+endif
+	install -d "$(APPS_PATH)"
+	@awk -v root="$(APP_ROOT)/$(ASSET_PATH)" \
+		'/^Exec=/ { print "Exec=\"" root "/flatcam-beta\""; next } \
+		 /^Icon=/ { print "Icon=" root "/icon.png"; next } { print }' \
+		"$(ASSET_PATH)/flatcam-beta.desktop" > "$(APPS_PATH)/flatcam-beta.desktop"
 
 remove:
-ifeq ($(USER_ID), 0)
-	@ echo "Uninstalling it system-wide"
-	rm -rf $(INSTALL_PATH)
+ifeq ($(USER_ID),0)
+	@echo "Uninstalling it system-wide"
+	rm -rf "$(INSTALL_PATH)"
 	rm -f /usr/local/bin/flatcam-beta
-	rm -r $(APPS_PATH)/flatcam-beta.desktop
 else
-	@ echo "Uninstalling only for $(USER) user"
-	rm -f $(LOCAL_APPS_PATH)/flatcam-beta.desktop
+	@echo "Uninstalling only for $(USER) user"
 endif
+	rm -f "$(APPS_PATH)/flatcam-beta.desktop"

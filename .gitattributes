@@ -1,0 +1,4 @@
+# Shell entry points must remain executable from Windows checkouts mounted in Linux.
+assets/linux/flatcam-beta text eol=lf
+setup_ubuntu.sh text eol=lf
+Makefile text eol=lf
