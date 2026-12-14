@@ -24,8 +24,6 @@ import builtins
 from rasterio import open as rasterio_open
 from rasterio.features import shapes
 
-from svgtrace import trace
-from pyppeteer.chromium_downloader import check_chromium
 from lxml import etree as ET
 
 from appParsers.ParseSVG import svgparselength, svgparse_viewbox, getsvggeo, getsvgtext
@@ -169,6 +167,17 @@ class ToolImage(AppTool):
         min_area = self.ui.min_area_entry.get_value()
 
         if import_mode == 'trace':
+            # Raster import does not require a browser or the optional tracing packages.
+            try:
+                from pyppeteer.chromium_downloader import check_chromium
+                from svgtrace import trace
+            except ImportError as exc:
+                self.app.log.warning("Image tracing unavailable: %s", exc)
+                self.app.inform.emit('[WARNING_NOTCL] %s' % _(
+                    "Tracing requires svgtrace and pyppeteer. Select Raster to import without tracing."
+                ))
+                return
+
             # check if Chromium is present, if not issue a warning
             res = check_chromium()
             if res is False:

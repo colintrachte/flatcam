@@ -70,6 +70,7 @@ from appGUI.themes import dark_style_sheet, light_style_sheet
 from appGUI.StartupSplash import NullStartupSplash
 
 # Various
+from appCommon.paths import application_root, startup_paths
 from appCommon.Common import color_variant
 from appCommon.Common import ExclusionAreas
 from appCommon.Common import AppLogging
@@ -473,56 +474,16 @@ class App(QtCore.QObject):
         # ############################################################################################################
         # ########################################## OS-specific #####################################################
         # ############################################################################################################
-        portable = False
-
-        # Folder for user settings.
-        if sys.platform == 'win32':
-            # if platform.architecture()[0] == '32bit':
-            #     self.log.debug("Win32!")
-            # else:
-            #     self.log.debug("Win64!")
-
-            # #######################################################################################################
-            # ####### CONFIG FILE WITH PARAMETERS REGARDING PORTABILITY #############################################
-            # #######################################################################################################
-            config_file = os.path.dirname(os.path.dirname(os.path.realpath(__file__))) + '\\config\\configuration.txt'
-            try:
-                with open(config_file, 'r'):
-                    pass
-            except FileNotFoundError:
-                config_file = os.path.dirname(os.path.realpath(__file__)) + '\\config\\configuration.txt'
-
-            try:
-                with open(config_file, 'r') as f:
-                    try:
-                        for line in f:
-                            param = str(line).replace('\n', '').rpartition('=')
-
-                            if param[0] == 'portable':
-                                try:
-                                    portable = eval(param[2])
-                                except NameError:
-                                    portable = False
-                            if param[0] == 'headless':
-                                if param[2].lower() == 'true':
-                                    self.cmd_line_headless = 1
-                    except Exception as e:
-                        self.log.error('App.__init__() -->%s' % str(e))
-                        return
-            except FileNotFoundError as e:
-                self.log.error(str(e))
-                pass
-
-            if portable is False:
-                # self.data_path = shell.SHGetFolderPath(0, shellcon.CSIDL_APPDATA, None, 0) + '\\FlatCAM'
-                self.data_path = os.path.join(os.getenv('appdata'), 'FlatCAM')
-            else:
-                self.data_path = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'config')
-
-            self.os = 'windows'
-        else:  # Linux/Unix/MacOS
-            self.data_path = os.path.expanduser('~') + '/.FlatCAM'
-            self.os = 'unix'
+        # Folder for user settings and Windows portability configuration.
+        data_path, headless = startup_paths()
+        self.data_path = os.fspath(data_path)
+        if headless:
+            self.cmd_line_headless = 1
+        self.os = 'windows' if sys.platform == 'win32' else 'unix'
+        # if platform.architecture()[0] == '32bit':
+        #     self.log.debug("Win32!")
+        # else:
+        #     self.log.debug("Win64!")
 
         # ############################################################################################################
         # ################################# Setup folders and files ##################################################
@@ -573,17 +534,11 @@ class App(QtCore.QObject):
             json.dump([], fp)
             fp.close()
 
-        # Application directory. CHDIR to it. Otherwise, trying to load GUI icons will fail as their path is relative.
-        # This will fail under cx_freeze ...
-        self.app_home = os.path.dirname(os.path.realpath(__file__))
-
+        # Keep the legacy working directory for plugins with relative asset paths.
+        # In cx_Freeze builds resources live beside the executable.
+        self.app_home = os.fspath(application_root())
         # self.log.debug("Application path is " + self.app_home)
         # self.log.debug("Started in " + os.getcwd())
-
-        # cx_freeze workaround
-        if os.path.isfile(self.app_home):
-            self.app_home = os.path.dirname(self.app_home)
-
         os.chdir(self.app_home)
 
         # ############################################################################################################
@@ -645,14 +600,12 @@ class App(QtCore.QObject):
         if seed_factory_tool_database(db_path, self.options, self.app_units):
             self.log.debug('Created tools database from factory presets')
 
-        if self.options["global_theme"] == 'default':
-            self.resource_location = 'assets/resources'
-        elif self.options["global_theme"] == 'light':
-            self.resource_location = 'assets/resources'
+        self.resource_location = (application_root() / "assets" / "resources").as_posix()
+        if self.options["global_theme"] == 'light':
             qlightsheet.STYLE_SHEET = light_style_sheet.L_STYLE_SHEET
             self.qapp.setStyleSheet(libs.qdarktheme.load_stylesheet('light'))
-        else:
-            self.resource_location = 'assets/resources/dark_resources'
+        elif self.options["global_theme"] != 'default':
+            self.resource_location += '/dark_resources'
             qdarksheet.STYLE_SHEET = dark_style_sheet.D_STYLE_SHEET
             self.qapp.setStyleSheet(libs.qdarktheme.load_stylesheet())
 
@@ -3910,13 +3863,9 @@ class App(QtCore.QObject):
             # this won't work in Linux or macOS
             return
 
-        # test if the app was frozen and choose the path for the configuration file
-        if getattr(sys, "frozen", False) is True:
-            current_data_path = os.path.dirname(os.path.dirname(os.path.realpath(__file__))) + '\\config'
-        else:
-            current_data_path = os.path.dirname(os.path.realpath(__file__)) + '\\config'
-
-        config_file = current_data_path + '\\configuration.txt'
+        # application_root handles the frozen and source configuration paths.
+        current_data_path = os.fspath(application_root() / "config")
+        config_file = os.path.join(current_data_path, "configuration.txt")
         try:
             with open(config_file, 'r') as f:
                 try:

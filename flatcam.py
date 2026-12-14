@@ -7,6 +7,7 @@ import subprocess
 from datetime import datetime
 
 from appCommon.DependencyBootstrap import repair_dependencies
+from appCommon.paths import application_root, startup_paths
 
 
 def bootstrap_status(missing_modules):
@@ -19,12 +20,11 @@ def bootstrap_status(missing_modules):
         print("FlatCAM requirements changed; updating the environment.", file=sys.stderr)
 
 
-dependency_ok, dependency_detail = repair_dependencies(
-    os.path.dirname(os.path.abspath(__file__)),
-    status_callback=bootstrap_status
-)
-if not dependency_ok:
-    print("FlatCAM dependency repair did not complete: %s" % dependency_detail, file=sys.stderr)
+# Spawned workers also import this module. Only the launching process may run pip.
+if __name__ == "__main__" and not getattr(sys, "frozen", False):
+    dependency_ok, dependency_detail = repair_dependencies(application_root(), status_callback=bootstrap_status)
+    if not dependency_ok:
+        print("FlatCAM dependency repair did not complete: %s" % dependency_detail, file=sys.stderr)
 
 try:
     from PyQt6 import QtCore, QtWidgets, QtGui
@@ -98,36 +98,8 @@ if __name__ == '__main__':
     freeze_support()
     app = QtWidgets.QApplication(sys.argv)
 
-    portable = False
-    # Folder for user settings.
-    if sys.platform == 'win32':
-        # #######################################################################################################
-        # ####### CONFIG FILE WITH PARAMETERS REGARDING PORTABILITY #############################################
-        # #######################################################################################################
-        config_file = os.path.dirname(os.path.dirname(os.path.realpath(__file__))) + '\\config\\configuration.txt'
-        try:
-            with open(config_file, 'r'):
-                pass
-        except FileNotFoundError:
-            config_file = os.path.dirname(os.path.realpath(__file__)) + '\\config\\configuration.txt'
-
-        with open(config_file, 'r') as f:
-            for line in f:
-                param = str(line).replace('\n', '').rpartition('=')
-
-                if param[0] == 'portable':
-                    try:
-                        portable = eval(param[2])
-                    except NameError:
-                        portable = False
-
-        if portable is False:
-            # data_path = shell.SHGetFolderPath(0, shellcon.CSIDL_APPDATA, None, 0) + '\\FlatCAM'
-            data_path = os.path.join(os.getenv('appdata'), 'FlatCAM')
-        else:
-            data_path = os.path.dirname(os.path.dirname(os.path.realpath(__file__))) + '\\config'
-    else:
-        data_path = os.path.expanduser('~') + '/.FlatCAM'
+    # Folder for user settings. Read the same portability configuration as App.
+    data_path, _headless = startup_paths()
 
     if not os.path.exists(data_path):
         os.makedirs(data_path)

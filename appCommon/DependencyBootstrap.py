@@ -10,6 +10,8 @@ import subprocess
 import sys
 
 
+# Only check desktop imports here. Service packages and optional path
+# optimization are installed by setup but do not require repair on GUI launch.
 REQUIRED_IMPORTS = (
     "PyQt6",
     "OpenGL",
@@ -18,14 +20,12 @@ REQUIRED_IMPORTS = (
     "dateutil",
     "dill",
     "ezdxf",
-    "fastapi",
     "fontTools",
     "freetype",
     "kiwisolver",
     "lxml",
     "matplotlib",
     "numpy",
-    "ortools",
     "pikepdf",
     "qrcode",
     "rasterio",
@@ -36,7 +36,6 @@ REQUIRED_IMPORTS = (
     "simplejson",
     "svg",
     "svglib",
-    "uvicorn",
     "vispy",
 )
 
@@ -60,7 +59,11 @@ def dependency_repair_needed(requirements_path, marker_path, missing_modules=Non
 
     try:
         installed_fingerprint = Path(marker_path).read_text(encoding="ascii").strip()
-    except OSError:
+    except FileNotFoundError:
+        # A manually provisioned environment may have no setup marker. When
+        # all desktop imports exist, avoid invoking pip just to create it.
+        return False
+    except (OSError, UnicodeError):
         return True
     return installed_fingerprint != requirements_fingerprint(requirements_path)
 
@@ -110,6 +113,6 @@ def repair_dependencies(repo_root, status_callback=None, runner=subprocess.run):
     try:
         marker_path.write_text(requirements_fingerprint(requirements_path), encoding="ascii")
     except OSError:
-        # Installation succeeded. A missing marker only causes pip to recheck next launch.
+        # Installation succeeded. Startup can still check imports without a marker.
         pass
     return True, "dependencies installed"

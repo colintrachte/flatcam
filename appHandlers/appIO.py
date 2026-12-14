@@ -22,6 +22,7 @@ from xml.dom.minidom import parseString as parse_xml_string
 import time
 import sys
 import os
+import ntpath
 from copy import deepcopy
 import re
 
@@ -1944,7 +1945,7 @@ class appIO(QtCore.QObject):
         with self.app.proc_container.new('%s ...' % _("Importing")):
 
             # Object name
-            name = outname or filename.split('/')[-1].split('\\')[-1]
+            name = outname or ntpath.basename(filename)
 
             ret = self.app.app_obj.new_object(obj_type, name, obj_init, autoselected=False, plot=plot)
 
@@ -2001,7 +2002,7 @@ class appIO(QtCore.QObject):
         with self.app.proc_container.new('%s ...' % _("Importing")):
 
             # Object name
-            name = outname or filename.split('/')[-1].split('\\')[-1]
+            name = outname or ntpath.basename(filename)
 
             ret = self.app.app_obj.new_object(obj_type, name, obj_init, autoselected=False, plot=plot)
 
@@ -2067,7 +2068,7 @@ class appIO(QtCore.QObject):
 
         with self.app.proc_container.new('%s...' % _("Opening")):
             # Object name
-            name = outname or filename.split('/')[-1].split('\\')[-1]
+            name = outname or ntpath.basename(filename)
 
             # # ## Object creation # ##
             ret_val = self.app.app_obj.new_object("gerber", name, obj_init, autoselected=False, plot=plot)
@@ -2145,7 +2146,7 @@ class appIO(QtCore.QObject):
 
         with self.app.proc_container.new('%s...' % _("Opening")):
             # Object name
-            name = outname or filename.split('/')[-1].split('\\')[-1]
+            name = outname or ntpath.basename(filename)
             ret_val = self.app.app_obj.new_object("excellon", name, obj_init, autoselected=False, plot=plot)
             if ret_val == 'fail':
                 if from_tcl:
@@ -2270,7 +2271,7 @@ class appIO(QtCore.QObject):
         with self.app.proc_container.new('%s...' % _("Opening")):
 
             # Object name
-            name = outname or filename.split('/')[-1].split('\\')[-1]
+            name = outname or ntpath.basename(filename)
 
             # New object creation and file processing
             ret_val = self.app.app_obj.new_object("cncjob", name, obj_init, autoselected=False, plot=plot)
@@ -2343,7 +2344,7 @@ class appIO(QtCore.QObject):
 
         with self.app.proc_container.new('%s...' % _("Opening")):
             # Object name
-            name = outname or filename.split('/')[-1].split('\\')[-1]
+            name = outname or ntpath.basename(filename)
 
             # # ## Object creation # ##
             ret = self.app.app_obj.new_object("geometry", name, obj_init, autoselected=False)
@@ -2400,7 +2401,7 @@ class appIO(QtCore.QObject):
         with self.app.proc_container.new('%s...' % _("Opening")):
 
             # Object name
-            script_name = outname or filename.split('/')[-1].split('\\')[-1]
+            script_name = outname or ntpath.basename(filename)
 
             # Object creation
             ret_val = self.app.app_obj.new_object("script", script_name, obj_init, autoselected=False, plot=False)
@@ -2510,7 +2511,7 @@ class appIO(QtCore.QObject):
                     f = open(prj_filename, 'r')
                 except IOError:
                     if from_tcl:
-                        name = prj_filename.split('/')[-1].split('\\')[-1]
+                        name = ntpath.basename(prj_filename)
                         prj_filename = os.path.join(self.options['global_tcl_path'], name)
                         try:
                             f = open(prj_filename, 'r')

@@ -8,10 +8,11 @@
 
 import importlib.util
 import logging
-import sys
 from abc import ABCMeta, abstractmethod
 from contextvars import ContextVar
 from pathlib import Path
+
+from appCommon.paths import application_root
 
 log = logging.getLogger('base')
 # Keep direct legacy imports registered in the module-root dictionary.
@@ -150,8 +151,7 @@ class AppPreProcTools(object, metaclass=ABCPreProcRegister):
 
 
 def bundled_preprocessors_dir():
-    entry = sys.executable if getattr(sys, "frozen", False) else __file__
-    return Path(entry).resolve().parent / "preprocessors"
+    return application_root() / "preprocessors"
 
 
 def discover_preprocessors(directories, *, on_error=None):
