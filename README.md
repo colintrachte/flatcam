@@ -217,6 +217,32 @@ is omitted unless the request sets `include_artifact_data` to `true`.
 
 ---
 
+## Development and testing
+
+From the repository root, use the same virtual environment as the application.
+On Windows, run the following commands in PowerShell.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\run_tests.bat
+.\run_tests.bat tests/test_golden.py tests/test_service.py
+```
+
+On Linux or macOS, activate the environment and run the same suite.
+
+```bash
+source .venv/bin/activate
+python -m pip install -r requirements-dev.txt
+python -m pytest
+```
+
+The Qt test fixture uses the offscreen platform by default. The window tests
+use temporary settings files. The suite exercises software behavior only.
+It cannot establish that generated output is safe for a physical machine.
+
+Use `python -m ruff check` with the paths you changed. The repository has
+existing lint findings, so compare results with your starting revision.
+
 ## Project structure
 
 ```
@@ -230,20 +256,34 @@ flatcam/
 ├── appGUI/             PyQt6 UI components, VisPy canvas
 ├── appObjects/         Data model (Gerber, Excellon, Geometry, CNCJob, …)
 ├── appHandlers/        File I/O and edit operations
-├── preprocessors/      28 G-code post-processors (GRBL, Marlin, Roland, …)
+├── appCommon/          Shared startup, path, tool and data helpers
+├── flatcam_core/       Project graph, operation runner and headless handlers
+├── flatcam_service/    HTTP adapter for the core
+├── preprocessors/      G-code post-processors (GRBL, Marlin, Roland, …)
 ├── tclCommands/        76 Tcl scripting commands for batch automation
 ├── locale/             Translations: de en es fr it pt_BR ro ru tr zh
 ├── libs/qdarktheme/    Bundled dark/light theme (pinned version)
 ├── config/             Startup config (portable mode switch)
 ├── assets/             Icons, example scripts, stylesheets
+├── tests/              Pytest suite and shared fixtures
+├── helper_scripts/     Icon generation and UI inventory utilities
+├── docs/               Fork roadmap, shipped changes and frontend notes
+├── doc/                Upstream Sphinx documentation sources
+├── research/           Design comparisons and technical studies
 ├── requirements.txt    Python dependencies
+├── requirements-dev.txt  Test and lint tools
 ├── setup_windows.ps1   Windows setup script (creates .venv)
-├── setup_ubuntu.sh     Ubuntu/Debian system package installer
+├── setup_ubuntu.sh     Ubuntu/Debian packages and local Python environment
 ├── TODO.md             Tracked bugs, open PRs, dependency audit
 └── INSTALLER.md        How to build a distributable Windows installer
 ```
 
 ---
+
+For current direction, see the [roadmap](docs/roadmap.md),
+[shipped changes](docs/shipped.md) and [frontend behavior baseline](docs/frontend/behavior-baseline.md).
+The `.pmt-backups/` directory holds historical tooling snapshots.
+`docs/ai-harness.md` is a legacy template that refers to retired scripts.
 
 ## Optional features and their dependencies
 
