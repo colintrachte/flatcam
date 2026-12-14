@@ -70,10 +70,10 @@ class OperationRunner:
     def validate(self) -> list:
         """Return validation errors for all pending operations without executing.
 
-        Checks: handler registered, required params present.
+        Checks: known inputs, acyclic dependencies, handler registered, required params present.
         Returns a list of error strings (empty = clean).
         """
-        errors: list = []
+        errors = self.project.validate_graph()
         for op in self.project.operations.values():
             if op.status != "pending":
                 continue
@@ -87,7 +87,7 @@ class OperationRunner:
     def run_all(self, *, dry_run: bool = False) -> Dict[str, OperationResult]:
         """Execute all pending operations until the graph is stable.
 
-        dry_run=True validates params and handler registration for every pending
+        dry_run=True validates dependencies, params and handler registration for every pending
         operation but does not call any handler or modify the project graph.
         Useful for CI preflight and UI pre-run checks.
         """
@@ -100,6 +100,11 @@ class OperationRunner:
         while True:
             ready = self.project.ready_operations()
             if not ready:
+                # Preserve partial execution of independent branches, but explain
+                # stalled graphs even when callers did not request a dry run.
+                if any(op.status == "pending" for op in self.project.operations.values()):
+                    for error in self.project.validate_graph():
+                        self.ctx.log.error("%s", error)
                 break
             made_progress = False
             for op in ready:

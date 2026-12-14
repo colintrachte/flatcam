@@ -1,7 +1,7 @@
 """Thin FastAPI adapter over the runtime-agnostic FlatCAM core."""
 from __future__ import annotations
 
-from dataclasses import asdict, is_dataclass
+from dataclasses import asdict, is_dataclass, replace
 from enum import Enum
 import os
 from pathlib import Path
@@ -106,38 +106,6 @@ def _build_project(payload: RunInput, source_root: Path) -> Project:
     return project
 
 
-def _validate_graph(project: Project) -> list[str]:
-    errors: list[str] = []
-    known_ids = set(project.documents) | set(project.operations)
-    dependencies: dict[str, set[str]] = {}
-    for op_id, operation in project.operations.items():
-        unknown = [item for item in operation.inputs if item not in known_ids]
-        if unknown:
-            errors.append(f"Operation '{op_id}' has unknown inputs: {unknown}")
-        dependencies[op_id] = {
-            item for item in operation.inputs if item in project.operations
-        }
-
-    visiting: set[str] = set()
-    visited: set[str] = set()
-
-    def visit(op_id: str) -> None:
-        if op_id in visiting:
-            errors.append(f"Operation graph contains a cycle involving '{op_id}'")
-            return
-        if op_id in visited:
-            return
-        visiting.add(op_id)
-        for dependency in dependencies[op_id]:
-            visit(dependency)
-        visiting.remove(op_id)
-        visited.add(op_id)
-
-    for op_id in dependencies:
-        visit(op_id)
-    return errors
-
-
 def _project_response(
     project: Project,
     validation_errors: list[str],
@@ -145,12 +113,15 @@ def _project_response(
     *,
     include_artifact_data: bool = False,
 ) -> dict[str, Any]:
-    project_data = asdict(project)
+    # Exclude geometry before asdict deep-copies the project. Leave the
+    # caller's artifacts intact for subsequent operations.
     if not include_artifact_data:
-        for artifact in project_data["artifacts"].values():
-            artifact["data"] = None
+        project = replace(
+            project,
+            artifacts={key: replace(artifact, data=None) for key, artifact in project.artifacts.items()},
+        )
     return {
-        "project": _json_safe(project_data),
+        "project": _json_safe(project),
         "validation_errors": validation_errors,
         "results": _json_safe(results or {}),
     }
@@ -188,7 +159,7 @@ def create_app(source_root: str | Path | None = None) -> FastAPI:
             logger_name=f"flatcam_service.{project.id}",
         )
         runner = OperationRunner(project, context)
-        errors = _validate_graph(project) + runner.validate()
+        errors = runner.validate()
         if errors or payload.dry_run:
             return _project_response(
                 project,

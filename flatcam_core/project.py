@@ -13,6 +13,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass, field
 from enum import Enum
+from graphlib import CycleError, TopologicalSorter
 from typing import Any, Dict, List, Optional
 
 
@@ -98,6 +99,25 @@ class Project:
 
     def _available_ids(self) -> set:
         return set(self.documents) | set(self.artifacts)
+
+    def validate_graph(self) -> list[str]:
+        """Check pending dependencies without running handlers or changing statuses."""
+        available = self._available_ids()
+        known = available | self.operations.keys()
+        errors = []
+        graph = TopologicalSorter()
+        for op_id, op in self.operations.items():
+            if op.status != "pending":
+                continue
+            unknown = [item for item in op.inputs if item not in known]
+            if unknown:
+                errors.append(f"Operation '{op_id}' has unknown inputs: {unknown}")
+            graph.add(op_id, *(item for item in op.inputs if item in self.operations and item not in available))
+        try:
+            graph.prepare()
+        except CycleError as exc:
+            errors.append(f"Operation graph contains a cycle involving '{exc.args[1][0]}'")
+        return errors
 
     def ready_operations(self) -> List[OperationNode]:
         """Return pending operations whose every input is already satisfied.

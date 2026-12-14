@@ -122,3 +122,21 @@ def test_returns_structured_execution_results():
 
     assert response.status_code == 200
     assert response.json()["results"]["import"]["error"] == "deliberate failure"
+
+
+def test_omitted_artifact_data_is_never_copied(project):
+    from flatcam_core import Artifact
+    from flatcam_service.api import _project_response
+
+    class Geometry:
+        def __deepcopy__(self, memo):
+            raise AssertionError("omitted geometry was copied")
+
+    geometry = Geometry()
+    key = project.add_artifact(Artifact(data=geometry))
+    body = _project_response(project, [])
+    assert body["project"]["artifacts"][key]["data"] is None
+    assert project.artifacts[key].data is geometry
+    project.artifacts[key].data = {"example": [1, 2]}
+    full = _project_response(project, [], include_artifact_data=True)
+    assert full["project"]["artifacts"][key]["data"] == {"example": [1, 2]}

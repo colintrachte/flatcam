@@ -71,6 +71,25 @@ def test_handler_decorator(clean_handlers):
 
 # --- OperationRunner.validate ---
 
+@pytest.mark.parametrize(("dependency", "reason"), [("unknown", "unknown inputs"), ("a", "cycle")])
+def test_invalid_dependencies_are_reported(clean_handlers, ctx, project, caplog, dependency, reason):
+    register_handler(OperationKind.IMPORT_GERBER, _ok_handler)
+    project.add_operation(OperationNode(id="a", kind="import_gerber", inputs=[dependency]))
+    runner = OperationRunner(project, ctx)
+    assert any(reason in error for error in runner.validate())
+    assert runner.run_all() == {}
+    assert reason in caplog.text
+    assert project.operations["a"].status == "pending"
+
+
+def test_validation_accepts_existing_artifacts_and_deep_forward_references(clean_handlers, ctx, project):
+    register_handler(OperationKind.IMPORT_GERBER, _ok_handler)
+    project.add_artifact(Artifact(id="1100"))
+    for i in range(1100):
+        project.add_operation(OperationNode(id=str(i), kind="import_gerber", inputs=[str(i + 1)]))
+    assert OperationRunner(project, ctx).validate() == []
+
+
 def test_validate_clean(clean_handlers, ctx, project):
     register_handler(OperationKind.IMPORT_GERBER, _ok_handler)
     op = OperationNode(kind=OperationKind.IMPORT_GERBER.value)
