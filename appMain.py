@@ -2168,8 +2168,9 @@ class App(QtCore.QObject):
         """
         Set the toolbars layout (location).
 
-        :param connect_signals: Retained for callers such as App.__init__(); bool. Layout changes now preserve signals.
-        :param lay:             Type of layout to be set on the toolbard
+        :param connect_signals: False during App.__init__() before signal wiring, to initialize snap controls.
+                                Later layout changes preserve existing signals and snap settings.
+        :param lay:             Toolbar layout name or the index emitted by the layout selector.
         :return:                None
         """
 
@@ -2187,6 +2188,11 @@ class App(QtCore.QObject):
         # Toolbar and editor signals are connected once at initialization.
         # Moving the same actions preserves those connections across layout changes.
         self.ui.apply_toolbar_layout(current_layout)
+
+        # The startup call runs before signal wiring. Later layout changes
+        # must leave the current grid and editor snap settings alone.
+        if connect_signals:
+            return
 
         self.ui.grid_snap_btn.setChecked(True)
 

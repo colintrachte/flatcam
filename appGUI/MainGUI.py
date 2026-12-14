@@ -15,6 +15,8 @@ from PyQt6.QtCore import QSettings
 import platform
 
 from appGUI.GUIElements import *
+from PyQt6 import QtCore, QtGui, QtWidgets
+from PyQt6.QtCore import Qt
 
 from appGUI.preferences.cncjob.CNCJobPreferencesUI import CNCJobPreferencesUI
 from appGUI.preferences.excellon.ExcellonPreferencesUI import ExcellonPreferencesUI
@@ -2540,7 +2542,7 @@ class MainGUI(QtWidgets.QMainWindow):
                 toolbar.setVisible(False)
 
         self.original_window_flags = self.windowFlags()
-        self.setWindowFlags(self.windowFlags() | Qt.WindowType.FramelessWindowHint)      # noqa
+        self.setWindowFlags(self.windowFlags() | Qt.WindowType.FramelessWindowHint)
 
         # save the current geometry
         current_geometry = self.geometry()

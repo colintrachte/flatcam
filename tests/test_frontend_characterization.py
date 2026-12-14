@@ -94,6 +94,23 @@ def test_layout_changes_preserve_actions_and_connections(window):
     triggered.assert_called_once()
 
 
+def test_layout_selector_saves_names_and_preserves_snap_settings(window, monkeypatch):
+    # App reads command line options at import time.
+    monkeypatch.setattr("sys.argv", ["flatcam.py"])
+    from appMain import App
+
+    app = Mock(ui=window)
+    window.general_pref_form = Mock()
+    window.grid_snap_btn = QtGui.QAction(window)
+    window.grid_snap_btn.setCheckable(True)
+    combo = window.general_pref_form.general_gui_group.layout_combo
+    for index, name in ((1, "compact"), (0, "standard")):
+        combo.get_value.return_value = name
+        App.on_layout(app, index)
+        assert window.window_settings.value("layout") == name
+        assert not window.grid_snap_btn.isChecked()
+
+
 def test_saved_toolbar_locations_survive_layout_changes(window):
     window.apply_toolbar_layout("compact")
     window.window_settings.setValue("layout", "compact")
