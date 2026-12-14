@@ -70,6 +70,12 @@ def project(test_gbr_path):
 # load_preprocessors
 # ---------------------------------------------------------------------------
 
+def test_desktop_safe_mode_loads_bundled_preprocessors(ctx):
+    from appPreProcessor import load_preprocessors as load_desktop
+
+    assert "default" in load_desktop(ctx, include_user=False)
+
+
 def test_load_preprocessors_returns_dict():
     pp = load_preprocessors()
     assert isinstance(pp, dict)
@@ -115,6 +121,34 @@ def test_import_gerber_artifact_has_solid_geometry(test_gbr_path, ctx):
     solid_geo = art.data["solid_geometry"]
     assert solid_geo is not None
     assert not (hasattr(solid_geo, "is_empty") and solid_geo.is_empty)
+
+
+@pytest.mark.parametrize(("command", "expected"), [("", "ok"), ("D99*\n", "error")])
+def test_import_distinguishes_empty_and_defective_layers(tmp_path, ctx, project, command, expected):
+    source = tmp_path / "layer.gbr"
+    source.write_text(f"%FSLAX46Y46*%\n%MOMM*%\n%LPD*%\nG01*\n{command}M02*\n")
+    doc_id = project.add_document(Document(source_path=str(source)))
+    op_id = project.add_operation(OperationNode(kind="import_gerber", inputs=[doc_id]))
+    result = OperationRunner(project, ctx).run_one(op_id)
+
+    assert result.status == expected
+    if expected == "error":
+        assert "defective" in result.error.lower()
+        assert not result.outputs and not project.artifacts
+    else:
+        assert result.outputs[0] in project.artifacts
+
+
+@pytest.mark.parametrize("outcome", ["fail", "drill_gx2"])
+def test_import_rejects_unusable_parser_results(monkeypatch, ctx, project, outcome):
+    from appParsers.ParseGerber import Gerber
+
+    monkeypatch.setattr(Gerber, "parse_file", lambda self, path: outcome)
+    doc_id = next(iter(project.documents))
+    result = handle_import_gerber(OperationRequest(OperationKind.IMPORT_GERBER, [doc_id]), project, ctx)
+    assert result.status == "error"
+    assert outcome in result.error
+    assert not project.artifacts
 
 
 def test_import_gerber_missing_file_returns_error(ctx):

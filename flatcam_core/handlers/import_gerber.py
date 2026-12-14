@@ -41,7 +41,19 @@ def handle_import_gerber(
     gerber = Gerber.__new__(Gerber)
     gerber.app = facade
     gerber.__init__()
-    gerber.parse_file(file_path)
+    outcome = gerber.parse_file(file_path)
+    # A valid empty layer also returns None. Partially parsed copper and X2
+    # drills requiring desktop conversion cannot feed downstream geometry jobs.
+    if outcome is not None:
+        reason = {
+            "fail": "parsing failed",
+            "defective": "features may be missing",
+            "drill_gx2": "X2 drill data requires conversion to Excellon",
+        }.get(outcome, "unexpected parser result")
+        return OperationResult(
+            status="error",
+            error=f"Gerber import failed ({outcome}) for {file_path!r}: {reason}",
+        )
 
     art = Artifact(
         name=os.path.basename(file_path),
