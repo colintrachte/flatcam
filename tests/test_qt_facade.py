@@ -42,9 +42,7 @@ def test_unsupported_apis_documented():
     assert "shiboken6" in UNSUPPORTED_APIS
 
 
-def test_migrated_columnar_flow_layout(monkeypatch):
-    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
-    _ = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+def test_migrated_columnar_flow_layout(qapp):
     from appGUI.ColumnarFlowLayout import ColumnarFlowLayout
     parent = QtWidgets.QWidget()
     layout = ColumnarFlowLayout(parent, margin=2, spacing=4)
@@ -60,9 +58,7 @@ def test_migrated_columnar_flow_layout(monkeypatch):
     assert h >= 0
 
 
-def test_migrated_startup_splash_instantiation(monkeypatch):
-    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
-    _ = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+def test_migrated_startup_splash_instantiation(qapp):
     from appGUI.StartupSplash import StartupSplashScreen, CircuitBoardWidget
     cb = CircuitBoardWidget()
     assert cb is not None

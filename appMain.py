@@ -812,11 +812,7 @@ class App(QtCore.QObject):
         self.ui = MainGUI(self)
         # ########################
 
-        # decide if to show or hide the Notebook side of the screen at startup
-        if self.options["global_project_at_startup"] is True:
-            self.ui.splitter.setSizes([1, 1])
-        else:
-            self.ui.splitter.setSizes([0, 1])
+        # MainGUI.restore_window_state applies the notebook startup visibility preference.
 
         # ###########################################################################################################
         # ########################################### Initialize Tcl Shell ##########################################
@@ -1885,7 +1881,8 @@ class App(QtCore.QObject):
         Initialize the Tool tab in the notebook side of the central widget.
         Remove the actions in the Tools menu.
         Instantiate again the FlatCAM tools (plugins).
-        All this is required when changing the layout: standard, compact etc.
+        Older layouts (standard, compact etc.) required this because they rebuilt the toolbars.
+        Layout changes now preserve the installed plugins.
 
         :param init_tcl:    Bool. If True will init the Tcl Shell
         :return:            None
@@ -2218,7 +2215,7 @@ class App(QtCore.QObject):
         """
         Set the toolbars layout (location).
 
-        :param connect_signals: Useful when used in the App.__init__(); bool
+        :param connect_signals: Retained for callers such as App.__init__(); bool. Layout changes now preserve signals.
         :param lay:             Type of layout to be set on the toolbard
         :return:                None
         """
@@ -2226,150 +2223,17 @@ class App(QtCore.QObject):
         self.defaults.report_usage("on_layout()")
         self.log.debug(" ---> New Layout")
 
-        if lay:
-            current_layout = lay
-        else:
-            current_layout = self.ui.general_pref_form.general_gui_group.layout_combo.get_value()
+        # QComboBox.activated supplies an integer index, including zero.
+        current_layout = lay if isinstance(lay, str) and lay else (
+            self.ui.general_pref_form.general_gui_group.layout_combo.get_value()
+        )
 
-        lay_settings = QSettings("Open Source", "FlatCAM_EVO")
-        lay_settings.setValue('layout', current_layout)
+        # Write the setting to platform-specific storage.
+        self.ui.window_settings.setValue("layout", current_layout)
 
-        # This will write the setting to the platform specific storage.
-        del lay_settings
-
-        # first remove the toolbars:
-        self.log.debug(" -> Remove Toolbars")
-        try:
-            self.ui.removeToolBar(self.ui.toolbarfile)
-            self.ui.removeToolBar(self.ui.toolbaredit)
-            self.ui.removeToolBar(self.ui.toolbarview)
-            self.ui.removeToolBar(self.ui.toolbarshell)
-            self.ui.removeToolBar(self.ui.toolbarplugins)
-            self.ui.removeToolBar(self.ui.exc_edit_toolbar)
-            self.ui.removeToolBar(self.ui.geo_edit_toolbar)
-            self.ui.removeToolBar(self.ui.grb_edit_toolbar)
-            self.ui.removeToolBar(self.ui.toolbarshell)
-        except Exception:
-            pass
-
-        self.log.debug(" -> Add New Toolbars")
-        if current_layout == 'compact':
-            # ## TOOLBAR INSTALLATION # ##
-            self.ui.toolbarfile = QtWidgets.QToolBar('File Toolbar')
-            self.ui.toolbarfile.setObjectName('File_TB')
-            self.ui.toolbarfile.setStyleSheet("QToolBar{spacing:0px;}")
-            self.ui.addToolBar(Qt.ToolBarArea.LeftToolBarArea, self.ui.toolbarfile)
-
-            self.ui.toolbaredit = QtWidgets.QToolBar('Edit Toolbar')
-            self.ui.toolbaredit.setObjectName('Edit_TB')
-            self.ui.toolbaredit.setStyleSheet("QToolBar{spacing:0px;}")
-            self.ui.addToolBar(Qt.ToolBarArea.LeftToolBarArea, self.ui.toolbaredit)
-
-            self.ui.toolbarshell = QtWidgets.QToolBar('Shell Toolbar')
-            self.ui.toolbarshell.setObjectName('Shell_TB')
-            self.ui.toolbarshell.setStyleSheet("QToolBar{spacing:0px;}")
-            self.ui.addToolBar(Qt.ToolBarArea.LeftToolBarArea, self.ui.toolbarshell)
-
-            self.ui.toolbarplugins = QtWidgets.QToolBar('Plugin Toolbar')
-            self.ui.toolbarplugins.setObjectName('Plugins_TB')
-            self.ui.toolbarplugins.setStyleSheet("QToolBar{spacing:0px;}")
-            self.ui.addToolBar(Qt.ToolBarArea.LeftToolBarArea, self.ui.toolbarplugins)
-
-            self.ui.geo_edit_toolbar = QtWidgets.QToolBar('Geometry Editor Toolbar')
-            self.ui.geo_edit_toolbar.setObjectName('GeoEditor_TB')
-            self.ui.geo_edit_toolbar.setStyleSheet("QToolBar{spacing:0px;}")
-            self.ui.addToolBar(Qt.ToolBarArea.RightToolBarArea, self.ui.geo_edit_toolbar)
-
-            self.ui.toolbarview = QtWidgets.QToolBar('View Toolbar')
-            self.ui.toolbarview.setObjectName('View_TB')
-            self.ui.toolbarview.setStyleSheet("QToolBar{spacing:0px;}")
-            self.ui.addToolBar(Qt.ToolBarArea.RightToolBarArea, self.ui.toolbarview)
-
-            self.ui.addToolBarBreak(area=Qt.ToolBarArea.RightToolBarArea)
-
-            self.ui.grb_edit_toolbar = QtWidgets.QToolBar('Gerber Editor Toolbar')
-            self.ui.grb_edit_toolbar.setObjectName('GrbEditor_TB')
-            self.ui.grb_edit_toolbar.setStyleSheet("QToolBar{spacing:0px;}")
-            self.ui.addToolBar(Qt.ToolBarArea.RightToolBarArea, self.ui.grb_edit_toolbar)
-
-            self.ui.exc_edit_toolbar = QtWidgets.QToolBar('Excellon Editor Toolbar')
-            self.ui.exc_edit_toolbar.setObjectName('ExcEditor_TB')
-            self.ui.exc_edit_toolbar.setStyleSheet("QToolBar{spacing:0px;}")
-            self.ui.addToolBar(Qt.ToolBarArea.RightToolBarArea, self.ui.exc_edit_toolbar)
-        else:
-            # ## TOOLBAR INSTALLATION # ##
-            self.ui.toolbarfile = QtWidgets.QToolBar('File Toolbar')
-            self.ui.toolbarfile.setObjectName('File_TB')
-            self.ui.toolbarfile.setStyleSheet("QToolBar{spacing:0px;}")
-            self.ui.addToolBar(self.ui.toolbarfile)
-
-            self.ui.toolbaredit = QtWidgets.QToolBar('Edit Toolbar')
-            self.ui.toolbaredit.setObjectName('Edit_TB')
-            self.ui.toolbaredit.setStyleSheet("QToolBar{spacing:0px;}")
-            self.ui.addToolBar(self.ui.toolbaredit)
-
-            self.ui.toolbarview = QtWidgets.QToolBar('View Toolbar')
-            self.ui.toolbarview.setObjectName('View_TB')
-            self.ui.toolbarview.setStyleSheet("QToolBar{spacing:0px;}")
-            self.ui.addToolBar(self.ui.toolbarview)
-
-            self.ui.toolbarshell = QtWidgets.QToolBar('Shell Toolbar')
-            self.ui.toolbarshell.setObjectName('Shell_TB')
-            self.ui.toolbarshell.setStyleSheet("QToolBar{spacing:0px;}")
-            self.ui.addToolBar(self.ui.toolbarshell)
-
-            self.ui.toolbarplugins = QtWidgets.QToolBar('Plugin Toolbar')
-            self.ui.toolbarplugins.setObjectName('Plugins_TB')
-            self.ui.toolbarplugins.setStyleSheet("QToolBar{spacing:0px;}")
-            self.ui.addToolBar(self.ui.toolbarplugins)
-
-            self.ui.exc_edit_toolbar = QtWidgets.QToolBar('Excellon Editor Toolbar')
-            # self.ui.exc_edit_toolbar.setVisible(False)
-            self.ui.exc_edit_toolbar.setObjectName('ExcEditor_TB')
-            self.ui.exc_edit_toolbar.setStyleSheet("QToolBar{spacing:0px;}")
-            self.ui.addToolBar(self.ui.exc_edit_toolbar)
-
-            self.ui.addToolBarBreak()
-
-            self.ui.geo_edit_toolbar = QtWidgets.QToolBar('Geometry Editor Toolbar')
-            # self.ui.geo_edit_toolbar.setVisible(False)
-            self.ui.geo_edit_toolbar.setObjectName('GeoEditor_TB')
-            self.ui.geo_edit_toolbar.setStyleSheet("QToolBar{spacing:0px;}")
-            self.ui.addToolBar(self.ui.geo_edit_toolbar)
-
-            self.ui.grb_edit_toolbar = QtWidgets.QToolBar('Gerber Editor Toolbar')
-            # self.ui.grb_edit_toolbar.setVisible(False)
-            self.ui.grb_edit_toolbar.setObjectName('GrbEditor_TB')
-            self.ui.grb_edit_toolbar.setStyleSheet("QToolBar{spacing:0px;}")
-            self.ui.addToolBar(self.ui.grb_edit_toolbar)
-
-        if current_layout == 'minimal':
-            self.ui.toolbarview.setVisible(False)
-            self.ui.toolbarshell.setVisible(False)
-            self.ui.geo_edit_toolbar.setVisible(False)
-            self.ui.grb_edit_toolbar.setVisible(False)
-            self.ui.exc_edit_toolbar.setVisible(False)
-            self.ui.lock_toolbar(lock=True)
-
-        # add all the actions to the toolbars
-        self.ui.populate_toolbars()
-        show_toolbar_text = self.options.get('global_toolbar_text', True)
-        self.ui.show_text_action.setChecked(show_toolbar_text)
-        self.ui.show_text_under_action(show_toolbar_text)
-
-        try:
-            # reconnect all the signals to the toolbar actions
-            if connect_signals is True:
-                self.connect_toolbar_signals()
-        except Exception as e:
-            self.log.error(
-                "App.on_layout() - connect toolbar signals -> %s" % str(e))
-
-        # Editor Toolbars Signals
-        try:
-            self.connect_editors_toolbar_signals()
-        except Exception as m_err:
-            self.log.error("App.on_layout() - connect editor signals -> %s" % str(m_err))
+        # Toolbar and editor signals are connected once at initialization.
+        # Moving the same actions preserves those connections across layout changes.
+        self.ui.apply_toolbar_layout(current_layout)
 
         self.ui.grid_snap_btn.setChecked(True)
 

@@ -1,5 +1,4 @@
-﻿import pytest
-from appGUI.qt import QtWidgets, QtCore
+﻿from appGUI.qt import QtWidgets
 from appGUI.design.components import (
     SectionCard,
     ActionButton,
@@ -7,11 +6,6 @@ from appGUI.design.components import (
     StatusBadge,
     EmptyState,
 )
-
-
-@pytest.fixture(scope="session")
-def qapp():
-    return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 
 def test_section_card_accessibility_and_density(qapp):

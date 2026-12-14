@@ -53,13 +53,10 @@ def test_unknown_failure_preserves_uncertainty_and_traceback():
     assert "traceback evidence" in report.as_text()
 
 
-def test_splash_tracks_stages_warnings_and_failure_actions(monkeypatch):
-    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+def test_splash_tracks_stages_warnings_and_failure_actions(qapp):
     QtCore = pytest.importorskip("PyQt6.QtCore")
-    QtWidgets = pytest.importorskip("PyQt6.QtWidgets")
     from appGUI.StartupSplash import StartupSplashScreen
 
-    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     splash = StartupSplashScreen(version="8.996")
     splash.set_stage("canvas", "Preparing the graphics canvas", "Starting the OpenGL renderer")
 
@@ -81,17 +78,14 @@ def test_splash_tracks_stages_warnings_and_failure_actions(monkeypatch):
     QtCore.QTimer.singleShot(50, lambda: splash.action_requested.emit("exit"))
     assert splash.show_failure(report) == "exit"
     splash.close()
-    app.processEvents()
+    qapp.processEvents()
 
 
-def test_splash_has_four_rounded_corners_and_can_be_dragged(monkeypatch):
-    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+def test_splash_has_four_rounded_corners_and_can_be_dragged(qapp):
     QtCore = pytest.importorskip("PyQt6.QtCore")
     QtGui = pytest.importorskip("PyQt6.QtGui")
-    QtWidgets = pytest.importorskip("PyQt6.QtWidgets")
     from appGUI.StartupSplash import StartupSplashScreen
 
-    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     splash = StartupSplashScreen()
     splash.show()
 
@@ -135,16 +129,13 @@ def test_splash_has_four_rounded_corners_and_can_be_dragged(monkeypatch):
     assert splash._drag_offset is None
 
     splash.close()
-    app.processEvents()
+    qapp.processEvents()
 
 
-def test_warning_actions_stay_visible_and_diagnostics_can_be_copied(monkeypatch):
-    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+def test_warning_actions_stay_visible_and_diagnostics_can_be_copied(qapp):
     QtCore = pytest.importorskip("PyQt6.QtCore")
-    QtWidgets = pytest.importorskip("PyQt6.QtWidgets")
     from appGUI.StartupSplash import StartupSplashScreen
 
-    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     splash = StartupSplashScreen()
     long_recovery = "Review the dependency installation instructions. " * 14
     splash.add_warning(
@@ -153,7 +144,7 @@ def test_warning_actions_stay_visible_and_diagnostics_can_be_copied(monkeypatch)
         long_recovery,
     )
     splash._show_warning_summary()
-    app.processEvents()
+    qapp.processEvents()
 
     animation_offset = splash.board_widget._offset
     splash.board_widget._advance()
@@ -168,7 +159,7 @@ def test_warning_actions_stay_visible_and_diagnostics_can_be_copied(monkeypatch)
         assert button.isVisible()
 
     splash._copy_warning_diagnostics()
-    clipboard_text = QtWidgets.QApplication.clipboard().text()
+    clipboard_text = qapp.clipboard().text()
     assert "Image Import plugin is unavailable" in clipboard_text
     assert "No module named 'rasterio'" in clipboard_text
     assert splash.copy_warning_button.text() == "Diagnostics copied"
@@ -177,7 +168,7 @@ def test_warning_actions_stay_visible_and_diagnostics_can_be_copied(monkeypatch)
     assert splash._warnings_acknowledged is True
 
     splash.close()
-    app.processEvents()
+    qapp.processEvents()
 
 
 def test_generated_icon_sizes_match_resource_names():

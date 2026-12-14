@@ -1,4 +1,3 @@
-import sys
 import ast
 import pytest
 from unittest.mock import MagicMock
@@ -8,12 +7,7 @@ from appGUI.commands.registry import (
     DuplicateCommandIdError,
     DuplicateShortcutError,
 )
-from appGUI.qt import QtWidgets, QtGui
-
-
-@pytest.fixture(scope="session")
-def qapp():
-    return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+from appGUI.qt import QtGui
 
 
 def test_command_dataclass_execution():

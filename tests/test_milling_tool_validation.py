@@ -1,14 +1,11 @@
-import pytest
 from copy import deepcopy
 from unittest.mock import MagicMock
-from PyQt6 import QtWidgets
 from defaults import AppDefaults
 from appObjects.AppObjectTemplate import FlatCAMObj
 from appObjects.ExcellonObject import ExcellonObject
 
 
-def test_milling_tool_size_validation_rejects_equal_or_larger():
-    _ = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+def test_milling_tool_size_validation_rejects_equal_or_larger(qapp, monkeypatch):
     app = MagicMock()
     app.use_3d_engine = False
     app.inform = MagicMock()
@@ -16,7 +13,7 @@ def test_milling_tool_size_validation_rejects_equal_or_larger():
     app.options = deepcopy(AppDefaults.factory_defaults)
     app.decimals = 4
     app.dec_format = lambda v: f"{v:.4f}"
-    FlatCAMObj.app = app
+    monkeypatch.setattr(FlatCAMObj, "app", app, raising=False)
 
     obj = ExcellonObject("test_exc")
     obj.tools = {

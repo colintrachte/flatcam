@@ -100,8 +100,8 @@ class GeneralGUIPrefGroupUI(OptionsGroupUI):
         qsettings = QSettings("Open Source", "FlatCAM_EVO")
         if qsettings.contains("layout"):
             layout = qsettings.value('layout', type=str)
-            idx = self.layout_combo.findText(layout.capitalize())
-            self.layout_combo.setCurrentIndex(idx)
+            idx = self.layout_combo.findText(layout.lower())
+            self.layout_combo.setCurrentIndex(max(0, idx))
 
         # Style selection
         self.style_label = FCLabel('%s:' % _('Style'))

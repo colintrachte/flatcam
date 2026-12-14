@@ -1,7 +1,16 @@
+import os
+
 import pytest
 import flatcam_core.runner as _runner_mod
 
 from flatcam_core import HeadlessAdapter, Project
+
+
+@pytest.fixture(scope="session")
+def qapp():
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    widgets = pytest.importorskip("PyQt6.QtWidgets")
+    return widgets.QApplication.instance() or widgets.QApplication([])
 
 
 @pytest.fixture()

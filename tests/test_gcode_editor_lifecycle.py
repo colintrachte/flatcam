@@ -29,9 +29,7 @@ def test_gcode_editor_tracks_changes_against_source():
     assert editor.has_unsaved_changes()
 
 
-def test_text_editor_can_close_after_undo_and_redo(monkeypatch):
-    monkeypatch.setenv('QT_QPA_PLATFORM', 'offscreen')
-    qapp = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+def test_text_editor_can_close_after_undo_and_redo(qapp):
     tabs = QtWidgets.QTabWidget()
     editor = AppTextEditor(app=_App(), plain_text=True)
     tabs.addTab(editor, 'Code Editor')
@@ -61,9 +59,7 @@ def test_text_editor_can_close_after_undo_and_redo(monkeypatch):
     assert editor.code_editor.completer.widget() is None
 
 
-def test_replace_all_is_one_undo_step_and_can_close(monkeypatch):
-    monkeypatch.setenv('QT_QPA_PLATFORM', 'offscreen')
-    qapp = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+def test_replace_all_is_one_undo_step_and_can_close(qapp):
     editor = AppTextEditor(app=_App(), plain_text=True)
     editor.load_text('G0 X0\nG0 X1\n')
     editor.entryFind.set_value('G0')
