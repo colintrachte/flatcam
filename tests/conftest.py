@@ -1,8 +1,8 @@
 import os
 
 import pytest
-import flatcam_core.runner as _runner_mod
 
+import flatcam_core.runner as _runner_mod
 from flatcam_core import HeadlessAdapter, Project
 
 

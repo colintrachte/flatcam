@@ -7,17 +7,16 @@ without any Qt event loop.
 Tested path: Gerber.__new__ → set facade → __init__ → isolation_geometry
 """
 import pytest
-from shapely.geometry import box, MultiPolygon, Polygon
+from shapely.geometry import box
 
 from flatcam_core import HeadlessAdapter
-from flatcam_core.compat import AppContextFacade, HEADLESS_DEFAULTS
-
+from flatcam_core.compat import HEADLESS_DEFAULTS, AppContextFacade
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _make_facade(extra: dict = None) -> AppContextFacade:
+def _make_facade(extra: dict | None = None) -> AppContextFacade:
     ctx = HeadlessAdapter(config=dict(HEADLESS_DEFAULTS) | (extra or {}))
     return AppContextFacade(ctx)
 
@@ -185,6 +184,7 @@ def test_isolation_geometry_not_cancelled():
 
 def test_isolation_geometry_cancel_raises():
     import threading
+
     from appCommon.Common import GracefulException
     flag = threading.Event()
     ctx = HeadlessAdapter(cancel=flag, config=dict(HEADLESS_DEFAULTS))

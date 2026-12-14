@@ -1,6 +1,6 @@
 """Step 8 — Global-state + concurrency hardening tests.
 
-Verifies three properties:
+Verifies four properties:
 1. Cancel isolation  — cancelling one job never affects another job's cancel flag.
 2. Config isolation  — per-request config snapshots are immutable and independent.
 3. Output determinism — two concurrent isolation_geometry calls on the same input
@@ -9,24 +9,22 @@ Verifies three properties:
 """
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from typing import Optional
 
 import pytest
 from shapely.geometry import box
 from shapely.ops import unary_union
 
 from flatcam_core import HeadlessAdapter
-from flatcam_core.compat import AppContextFacade, HEADLESS_DEFAULTS
-from flatcam_core.machine import MachineBackend, MachineRegistry, ToolpathParams
-
+from flatcam_core.compat import HEADLESS_DEFAULTS, AppContextFacade
+from flatcam_core.machine import MachineBackend, MachineRegistry
 
 # ---------------------------------------------------------------------------
 # Helpers for concurrent contexts and per-job cancellation
 # ---------------------------------------------------------------------------
 
 def _make_ctx(
-    extra: dict = None,
-    cancel: Optional[threading.Event] = None,
+    extra: dict | None = None,
+    cancel: threading.Event | None = None,
 ) -> HeadlessAdapter:
     return HeadlessAdapter(
         config=dict(HEADLESS_DEFAULTS) | (extra or {}),
@@ -35,8 +33,8 @@ def _make_ctx(
 
 
 def _make_facade(
-    extra: dict = None,
-    cancel: Optional[threading.Event] = None,
+    extra: dict | None = None,
+    cancel: threading.Event | None = None,
 ) -> AppContextFacade:
     return AppContextFacade(_make_ctx(extra=extra, cancel=cancel))
 
@@ -206,8 +204,10 @@ def test_concurrent_gerber_instances_have_independent_steps():
 
     t1 = threading.Thread(target=make_and_record, args=("a", 16))
     t2 = threading.Thread(target=make_and_record, args=("b", 64))
-    t1.start(); t2.start()
-    t1.join(timeout=15); t2.join(timeout=15)
+    t1.start()
+    t2.start()
+    t1.join(timeout=15)
+    t2.join(timeout=15)
 
     assert not errors, f"Threads raised: {errors}"
     assert steps_seen.get("a") == 16
@@ -227,8 +227,10 @@ def test_concurrent_adapters_with_different_units():
 
     t1 = threading.Thread(target=run, args=("a", "mm"))
     t2 = threading.Thread(target=run, args=("b", "in"))
-    t1.start(); t2.start()
-    t1.join(timeout=5); t2.join(timeout=5)
+    t1.start()
+    t2.start()
+    t1.join(timeout=5)
+    t2.join(timeout=5)
 
     assert results.get("a") == "mm"
     assert results.get("b") == "in"
@@ -260,8 +262,10 @@ def test_concurrent_isolation_produces_identical_results():
 
     t1 = threading.Thread(target=run_isolation, args=("a",))
     t2 = threading.Thread(target=run_isolation, args=("b",))
-    t1.start(); t2.start()
-    t1.join(timeout=30); t2.join(timeout=30)
+    t1.start()
+    t2.start()
+    t1.join(timeout=30)
+    t2.join(timeout=30)
 
     assert not errors, f"Thread errors: {errors}"
     assert "a" in results and "b" in results, "Both jobs must complete"
@@ -287,8 +291,10 @@ def test_three_concurrent_isolation_jobs_all_complete():
             errors[idx] = e
 
     threads = [threading.Thread(target=run, args=(i,)) for i in range(3)]
-    for t in threads: t.start()
-    for t in threads: t.join(timeout=30)
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=30)
 
     for i in range(3):
         assert errors[i] is None, f"Thread {i} raised: {errors[i]}"
@@ -333,8 +339,10 @@ def test_machine_registry_reads_are_thread_safe():
             errors.append(e)
 
     threads = [threading.Thread(target=read, args=(i,)) for i in range(20)]
-    for t in threads: t.start()
-    for t in threads: t.join(timeout=10)
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=10)
 
     assert not errors, f"Registry reads raised: {errors}"
     assert all(isinstance(r, _EchoBackend) for r in read_results)
@@ -356,7 +364,9 @@ def test_machine_registry_contains_check_is_thread_safe():
             errors.append(e)
 
     threads = [threading.Thread(target=check, args=(i,)) for i in range(10)]
-    for t in threads: t.start()
-    for t in threads: t.join(timeout=10)
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=10)
 
     assert not errors, f"Threads raised: {errors}"

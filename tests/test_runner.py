@@ -9,15 +9,12 @@ from flatcam_core import (
     HeadlessAdapter,
     OperationKind,
     OperationNode,
-    OperationRequest,
     OperationResult,
     OperationRunner,
-    Project,
     get_handler,
     handler,
     register_handler,
 )
-
 
 # All tests here use clean_handlers to isolate the module-level registry.
 

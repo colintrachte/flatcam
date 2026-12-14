@@ -1,9 +1,9 @@
 """Thin FastAPI adapter over the runtime-agnostic FlatCAM core."""
 from __future__ import annotations
 
+import os
 from dataclasses import asdict, is_dataclass, replace
 from enum import Enum
-import os
 from pathlib import Path
 from typing import Any
 

@@ -1,11 +1,11 @@
-﻿from appGUI.qt import QtWidgets
-from appGUI.design.components import (
-    SectionCard,
+﻿from appGUI.design.components import (
     ActionButton,
-    FieldRow,
-    StatusBadge,
     EmptyState,
+    FieldRow,
+    SectionCard,
+    StatusBadge,
 )
+from appGUI.qt import QtWidgets
 
 
 def test_section_card_accessibility_and_density(qapp):

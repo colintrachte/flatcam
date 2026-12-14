@@ -1,7 +1,6 @@
-import os
-
 import pytest
 
+from appCommon.paths import application_root
 from appCommon.StartupDiagnostics import diagnose_startup_exception
 
 
@@ -54,7 +53,8 @@ def test_unknown_failure_preserves_uncertainty_and_traceback():
 
 
 def test_splash_tracks_stages_warnings_and_failure_actions(qapp):
-    QtCore = pytest.importorskip("PyQt6.QtCore")
+    from PyQt6 import QtCore
+
     from appGUI.StartupSplash import StartupSplashScreen
 
     splash = StartupSplashScreen(version="8.996")
@@ -82,8 +82,8 @@ def test_splash_tracks_stages_warnings_and_failure_actions(qapp):
 
 
 def test_splash_has_four_rounded_corners_and_can_be_dragged(qapp):
-    QtCore = pytest.importorskip("PyQt6.QtCore")
-    QtGui = pytest.importorskip("PyQt6.QtGui")
+    from PyQt6 import QtCore, QtGui
+
     from appGUI.StartupSplash import StartupSplashScreen
 
     splash = StartupSplashScreen()
@@ -133,7 +133,8 @@ def test_splash_has_four_rounded_corners_and_can_be_dragged(qapp):
 
 
 def test_warning_actions_stay_visible_and_diagnostics_can_be_copied(qapp):
-    QtCore = pytest.importorskip("PyQt6.QtCore")
+    from PyQt6 import QtCore
+
     from appGUI.StartupSplash import StartupSplashScreen
 
     splash = StartupSplashScreen()
@@ -172,11 +173,10 @@ def test_warning_actions_stay_visible_and_diagnostics_can_be_copied(qapp):
 
 
 def test_generated_icon_sizes_match_resource_names():
-    Image = pytest.importorskip("PIL.Image")
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    resources = os.path.join(root, "assets", "resources")
+    image_module = pytest.importorskip("PIL.Image")
+    resources = application_root() / "assets" / "resources"
 
     for size in (16, 24, 32, 48, 64, 128, 256):
-        with Image.open(os.path.join(resources, "app%d.png" % size)) as image:
+        with image_module.open(resources / f"app{size}.png") as image:
             assert image.size == (size, size)
             assert image.mode == "RGBA"

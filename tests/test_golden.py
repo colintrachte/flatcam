@@ -17,19 +17,17 @@ import pytest
 
 # Register built-in handlers as a side-effect of this import.
 import flatcam_core.handlers  # noqa: F401
-
 from flatcam_core import (
     ArtifactKind,
     Document,
     HeadlessAdapter,
     OperationKind,
     OperationNode,
-    OperationResult,
     OperationRunner,
     Project,
     load_preprocessors,
 )
-from flatcam_core.compat import AppContextFacade, HEADLESS_DEFAULTS
+from flatcam_core.compat import HEADLESS_DEFAULTS
 from flatcam_core.handlers.export_gcode import handle_export_gcode
 from flatcam_core.handlers.import_gerber import handle_import_gerber
 from flatcam_core.handlers.isolation import handle_isolation
@@ -43,7 +41,7 @@ REPO_ROOT = pathlib.Path(__file__).parent.parent
 TEST_GBR = REPO_ROOT / "assets" / "examples" / "files" / "test.gbr"
 
 
-@pytest.fixture()
+@pytest.fixture(scope="module")
 def test_gbr_path() -> pathlib.Path:
     if not TEST_GBR.exists():
         pytest.skip(f"Bundled Gerber fixture not found: {TEST_GBR}")
@@ -87,15 +85,15 @@ def test_profile_loads_are_independent(tmp_path):
 def test_desktop_discovery_deduplicates_and_skips_failed_modules(tmp_path, monkeypatch):
     from unittest.mock import Mock
 
-    import appPreProcessor as profiles
+    import appPreProcessor
 
     folder = tmp_path / "preprocessors"
     folder.mkdir()
-    monkeypatch.setattr(profiles, "bundled_preprocessors_dir", lambda: folder)
+    monkeypatch.setattr(appPreProcessor, "bundled_preprocessors_dir", lambda: folder)
     plugin = "from preprocessors.default import default\nclass Custom(default): pass\n"
     (folder / "bad.py").write_text(plugin + "raise ValueError('broken plugin')\n")
     app = Mock(data_path=tmp_path)
-    assert profiles.load_preprocessors(app) == {}
+    assert appPreProcessor.load_preprocessors(app) == {}
     app.report_startup_warning.assert_called_once()
     with pytest.raises(ValueError, match="broken plugin"):
         load_preprocessors(folder)
@@ -104,15 +102,15 @@ def test_desktop_discovery_deduplicates_and_skips_failed_modules(tmp_path, monke
 def test_safe_mode_excludes_user_and_working_directory(tmp_path, monkeypatch):
     from unittest.mock import Mock
 
-    import appPreProcessor as profiles
+    import appPreProcessor
 
     folder = tmp_path / "preprocessors"
     folder.mkdir()
     (folder / "custom.py").write_text("from preprocessors.default import default\nclass Custom(default): pass\n")
     monkeypatch.chdir(tmp_path)
     app = Mock(data_path=tmp_path)
-    assert "Custom" in profiles.load_preprocessors(app)
-    assert "Custom" not in profiles.load_preprocessors(app, include_user=False)
+    assert "Custom" in appPreProcessor.load_preprocessors(app)
+    assert "Custom" not in appPreProcessor.load_preprocessors(app, include_user=False)
     assert "Custom" not in load_preprocessors()
 
 
@@ -277,23 +275,10 @@ def test_isolation_records_tool_dia_in_artifact(test_gbr_path, ctx):
 # ---------------------------------------------------------------------------
 
 def test_export_gcode_returns_ok(test_gbr_path, ctx):
-    proj = Project(name="t")
-    doc = Document(name="test.gbr", source_path=str(test_gbr_path))
-    proj.add_document(doc)
-
-    import_req = OperationRequest(kind=OperationKind.IMPORT_GERBER, inputs=[doc.id])
-    import_result = handle_import_gerber(import_req, proj, ctx)
-    iso_req = OperationRequest(
-        kind=OperationKind.ISOLATION,
-        inputs=[import_result.outputs[0]],
-        parameters={"tool_dia": 0.2, "passes": 1},
-    )
-    iso_result = handle_isolation(iso_req, proj, ctx)
-    assert iso_result.status in ("ok", "partial")
-
+    proj, iso_art_id = _run_through_isolation(test_gbr_path, ctx)
     gcode_req = OperationRequest(
         kind=OperationKind.EXPORT_GCODE,
-        inputs=[iso_result.outputs[0]],
+        inputs=[iso_art_id],
         parameters={"z_cut": -0.1, "z_move": 2.0, "feedrate": 100.0},
     )
     gcode_result = handle_export_gcode(gcode_req, proj, ctx)
@@ -302,56 +287,35 @@ def test_export_gcode_returns_ok(test_gbr_path, ctx):
     assert gcode_result.outputs
 
 
-def test_export_gcode_artifact_is_gcode_kind(test_gbr_path, ctx):
+@pytest.fixture(scope="module")
+def default_export(test_gbr_path):
+    """Share only immutable output values across the four default export checks."""
+    ctx = HeadlessAdapter(config=dict(HEADLESS_DEFAULTS))
     proj, iso_art_id = _run_through_isolation(test_gbr_path, ctx)
-
-    gcode_req = OperationRequest(
-        kind=OperationKind.EXPORT_GCODE,
-        inputs=[iso_art_id],
-        parameters={},
-    )
-    gcode_result = handle_export_gcode(gcode_req, proj, ctx)
-    art = proj.artifacts[gcode_result.outputs[0]]
-    assert art.kind == ArtifactKind.GCODE
+    req = OperationRequest(kind=OperationKind.EXPORT_GCODE, inputs=[iso_art_id])
+    result = handle_export_gcode(req, proj, ctx)
+    assert result.status == "ok", result.error
+    artifact = proj.artifacts[result.outputs[0]]
+    return artifact.kind, artifact.data["gcode"]
 
 
-def test_export_gcode_output_is_nonempty_string(test_gbr_path, ctx):
-    proj, iso_art_id = _run_through_isolation(test_gbr_path, ctx)
+def test_export_gcode_artifact_is_gcode_kind(default_export):
+    assert default_export[0] == ArtifactKind.GCODE
 
-    gcode_req = OperationRequest(
-        kind=OperationKind.EXPORT_GCODE,
-        inputs=[iso_art_id],
-        parameters={},
-    )
-    result = handle_export_gcode(gcode_req, proj, ctx)
-    gcode = proj.artifacts[result.outputs[0]].data["gcode"]
+
+def test_export_gcode_output_is_nonempty_string(default_export):
+    gcode = default_export[1]
     assert isinstance(gcode, str) and len(gcode) > 0
 
 
-def test_export_gcode_contains_unit_header(test_gbr_path, ctx):
-    proj, iso_art_id = _run_through_isolation(test_gbr_path, ctx)
-
-    gcode_req = OperationRequest(
-        kind=OperationKind.EXPORT_GCODE,
-        inputs=[iso_art_id],
-        parameters={},
-    )
-    result = handle_export_gcode(gcode_req, proj, ctx)
-    gcode = proj.artifacts[result.outputs[0]].data["gcode"]
+def test_export_gcode_contains_unit_header(default_export):
+    gcode = default_export[1]
     # G21 = metric, G20 = imperial
     assert re.search(r"\bG2[01]\b", gcode), "Expected unit selection G-code (G20 or G21)"
 
 
-def test_export_gcode_contains_coordinates(test_gbr_path, ctx):
-    proj, iso_art_id = _run_through_isolation(test_gbr_path, ctx)
-
-    gcode_req = OperationRequest(
-        kind=OperationKind.EXPORT_GCODE,
-        inputs=[iso_art_id],
-        parameters={},
-    )
-    result = handle_export_gcode(gcode_req, proj, ctx)
-    gcode = proj.artifacts[result.outputs[0]].data["gcode"]
+def test_export_gcode_contains_coordinates(default_export):
+    gcode = default_export[1]
     # Must contain at least one XY move
     assert re.search(r"X-?\d+(\.\d+)?\s+Y-?\d+(\.\d+)?", gcode), (
         "Expected XY coordinate moves in G-code"
@@ -418,10 +382,9 @@ def test_full_pipeline_via_runner(test_gbr_path):
     assert gcode_art.data["gcode"]
 
 
-def test_runner_stops_on_cancel(test_gbr_path):
-    """Cancelling mid-run stops before export_gcode."""
-    import threading
-
+@pytest.mark.parametrize("after_import", [False, True], ids=["pre-cancelled", "mid-run"])
+def test_runner_stops_on_cancel(test_gbr_path, monkeypatch, after_import):
+    """Cancelling before startup or mid-run stops before export_gcode."""
     ctx = HeadlessAdapter(config=dict(HEADLESS_DEFAULTS))
     proj = Project(name="cancel-test")
 
@@ -445,14 +408,21 @@ def test_runner_stops_on_cancel(test_gbr_path):
     )
     export_id = proj.add_operation(export_op)
 
-    # Cancel immediately so run_all aborts after the first ready batch
-    ctx.cancel.set()
+    if after_import:
+        # Cancel at the actual completion event, without racing the worker clock.
+        def cancel_on_import(event):
+            if event.type == "done" and event.source == OperationKind.IMPORT_GERBER:
+                ctx.cancel.set()
 
-    runner = OperationRunner(proj, ctx)
-    runner.run_all()
+        monkeypatch.setattr(ctx, "emit", cancel_on_import)
+    else:
+        # With cancel set, run_all returns immediately without executing any operation.
+        ctx.cancel.set()
 
-    # With cancel set, run_all returns immediately without executing any operation.
-    assert proj.operations[import_id].status == "pending"
+    results = OperationRunner(proj, ctx).run_all()
+    assert ctx.cancel.is_set()
+    assert list(results) == ([import_id] if after_import else [])
+    assert proj.operations[import_id].status == ("done" if after_import else "pending")
     assert proj.operations[iso_id].status == "pending"
     assert proj.operations[export_id].status == "pending"
 
@@ -476,4 +446,5 @@ def _run_through_isolation(test_gbr_path, ctx):
         parameters={"tool_dia": 0.2, "passes": 1},
     )
     iso_result = handle_isolation(iso_req, proj, ctx)
+    assert iso_result.status in ("ok", "partial"), iso_result.error
     return proj, iso_result.outputs[0]

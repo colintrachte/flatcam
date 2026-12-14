@@ -3,7 +3,6 @@ from fastapi.testclient import TestClient
 from flatcam_core import OperationKind, OperationResult, get_handler, register_handler
 from flatcam_service import app
 
-
 client = TestClient(app)
 
 

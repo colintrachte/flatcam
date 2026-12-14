@@ -1,6 +1,9 @@
 import ast
-import pytest
+from pathlib import Path
 from unittest.mock import MagicMock
+
+import pytest
+
 from appGUI.commands.model import Command
 from appGUI.commands.registry import (
     CommandRegistry,
@@ -62,7 +65,7 @@ def test_registry_registration_and_retrieval():
 def test_registry_rejects_duplicate_id():
     reg = CommandRegistry()
     reg.register(Command(id="action.one", label="First"))
-    with pytest.raises(DuplicateCommandIdError, match="action.one"):
+    with pytest.raises(DuplicateCommandIdError, match=r"action\.one"):
         reg.register(Command(id="action.one", label="Second"))
 
 
@@ -132,13 +135,14 @@ def test_qaction_binding_and_state_refresh(qapp):
 
 def test_command_registry_does_not_import_maingui():
     """Verify that importing appGUI.commands does not import or depend on MainGUI."""
-    for module_path in ["appGUI/commands/registry.py", "appGUI/commands/model.py", "appGUI/commands/__init__.py"]:
-        with open(module_path, "r", encoding="utf-8-sig") as f:
-            tree = ast.parse(f.read())
+    from appGUI import commands
+
+    for module_path in Path(commands.__file__).parent.glob("*.py"):
+        tree = ast.parse(module_path.read_text(encoding="utf-8-sig"))
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
                     assert "MainGUI" not in alias.name
             elif isinstance(node, ast.ImportFrom):
-                if node.module:
-                    assert "MainGUI" not in node.module
+                assert "MainGUI" not in (node.module or "")
+                assert all("MainGUI" not in alias.name for alias in node.names)

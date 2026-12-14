@@ -1,5 +1,4 @@
-import pytest
-from appGUI.qt import QtCore, QtGui, QtWidgets, Qt, Signal, Slot, Property, QT_BINDING, get_binding, UNSUPPORTED_APIS
+from appGUI.qt import QT_BINDING, UNSUPPORTED_APIS, Property, Qt, QtCore, QtGui, QtWidgets, Signal, Slot, get_binding
 
 
 def test_facade_default_binding():
@@ -59,7 +58,7 @@ def test_migrated_columnar_flow_layout(qapp):
 
 
 def test_migrated_startup_splash_instantiation(qapp):
-    from appGUI.StartupSplash import StartupSplashScreen, CircuitBoardWidget
+    from appGUI.StartupSplash import CircuitBoardWidget, StartupSplashScreen
     cb = CircuitBoardWidget()
     assert cb is not None
     cb.set_failed(True)

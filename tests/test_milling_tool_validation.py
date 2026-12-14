@@ -1,8 +1,9 @@
 from copy import deepcopy
 from unittest.mock import MagicMock
-from defaults import AppDefaults
+
 from appObjects.AppObjectTemplate import FlatCAMObj
 from appObjects.ExcellonObject import ExcellonObject
+from defaults import AppDefaults
 
 
 def test_milling_tool_size_validation_rejects_equal_or_larger(qapp, monkeypatch):
@@ -22,7 +23,7 @@ def test_milling_tool_size_validation_rejects_equal_or_larger(qapp, monkeypatch)
 
     # 1. Smaller tool: tooldia = 0.5 < hole 1.0 -> should pass validation
     app.app_obj = MagicMock()
-    ret_smaller, msg_smaller = obj.generate_milling_drills(tools=[1], tooldia=0.5, plot=False, use_thread=False)
+    ret_smaller, _msg_smaller = obj.generate_milling_drills(tools=[1], tooldia=0.5, plot=False, use_thread=False)
     assert ret_smaller is True
 
     # 2. Equal tool: tooldia = 1.0 == hole 1.0 -> should abort before toolpath generation

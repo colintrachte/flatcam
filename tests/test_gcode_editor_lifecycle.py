@@ -12,10 +12,11 @@ class _Log:
 
 
 class _App:
-    options = {'global_theme': 'default'}
-    resource_location = 'assets/resources'
-    regFK = SimpleNamespace(myKeywords=[])
-    log = _Log()
+    def __init__(self):
+        self.options = {"global_theme": "default"}
+        self.resource_location = "assets/resources"
+        self.regFK = SimpleNamespace(myKeywords=[])
+        self.log = _Log()
 
 
 def test_gcode_editor_tracks_changes_against_source():

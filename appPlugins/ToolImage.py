@@ -173,7 +173,7 @@ class ToolImage(AppTool):
                 from svgtrace import trace
             except ImportError as exc:
                 self.app.log.warning("Image tracing unavailable: %s", exc)
-                self.app.inform.emit('[WARNING_NOTCL] %s' % _(
+                self.app.inform.emit('[WARNING_NOTCL] ' + _(
                     "Tracing requires svgtrace and pyppeteer. Select Raster to import without tracing."
                 ))
                 return
